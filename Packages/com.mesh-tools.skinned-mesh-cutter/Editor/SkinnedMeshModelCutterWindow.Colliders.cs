@@ -35,21 +35,21 @@ namespace MeshTools.Dismemberment.Editor
             {
                 if (GUILayout.Button(m_selectColliders ? "콜라이더 선택 끝내기" : "씬에서 콜라이더 선택"))
                     ColliderAction(() => { if (m_selectColliders) StopColliderSelection(); else StartColliderSelection(); });
-                if (GUILayout.Button("모두 포함"))
-                {
-                    RecordSettings();
-                    m_modelSettings.ExcludedColliders = Array.Empty<string>();
-                    SceneView.RepaintAll();
-                }
-                if (GUILayout.Button("모두 제외")) ColliderAction(() =>
-                {
-                    StartColliderSelection();
-                    RecordSettings();
-                    m_modelSettings.ExcludedColliders = m_colliderTargets.Select(target => target.Key).ToArray();
-                    SceneView.RepaintAll();
-                });
+                if (GUILayout.Button("모두 포함")) ColliderAction(() => SetVisibleCollidersExcluded(false));
+                if (GUILayout.Button("모두 제외")) ColliderAction(() => SetVisibleCollidersExcluded(true));
             }
             EditorGUILayout.HelpBox("초록은 포함, 빨강은 제외입니다. 내부나 선을 클릭하면 콜라이더 하나가 전환됩니다. Esc로 종료합니다. 선택은 PART 출력에 적용됩니다.", MessageType.None);
+        }
+
+        private void SetVisibleCollidersExcluded(bool excluded)
+        {
+            StartColliderSelection();
+            var keys = new HashSet<string>(m_modelSettings.ExcludedColliders);
+            var visible = m_colliderTargets.Select(target => target.Key);
+            if (excluded) keys.UnionWith(visible); else keys.ExceptWith(visible);
+            RecordSettings();
+            m_modelSettings.ExcludedColliders = keys.OrderBy(key => key, StringComparer.Ordinal).ToArray();
+            SceneView.RepaintAll();
         }
 
         private void ColliderAction(Action action)
@@ -68,13 +68,23 @@ namespace MeshTools.Dismemberment.Editor
             StopColliderSelection();
             StopModelPainting();
             OpenPosePreview();
+            m_selectColliders = true;
+            MarkPreviewDirty();
+            var sources = ModelRenderers();
+            var selected = sources.Where(IsPreviewSourceSelected).ToArray();
+            if (selected.Length == 0) return;
+            var visibility = new SkinnedMeshCutColliderVisibility(sources, selected,
+                bone => m_previewStage.Map(bone) ?? AuthorBone(bone));
             m_colliderPreview = SkinnedMeshCutRagdoll.Prepare(m_source, AuthoringSource(), AuthorBone,
-                m_ragdollMode, m_ragdollSource, m_ragdollMass, m_ragdollTips, ModelRenderers());
+                m_ragdollMode, m_ragdollSource, m_ragdollMass, m_ragdollTips, selected);
             if (m_colliderPreview == null) return;
             foreach (var pair in m_colliderPreview.Bodies)
                 foreach (var collider in pair.Value.GetComponentsInChildren<Collider>(true))
                 {
                     if (collider.isTrigger || collider.GetComponentInParent<Rigidbody>(true) != pair.Value) continue;
+                    string path = AnimationUtility.CalculateTransformPath(collider.transform, pair.Value.transform);
+                    Transform shape = path.Length == 0 ? pair.Key : pair.Key.Find(path);
+                    if (!visibility.Includes(shape != null ? shape : pair.Key)) continue;
                     m_colliderTargets.Add(new ColliderTarget
                     {
                         Key = m_colliderPreview.ColliderKey(pair.Key, pair.Value, collider), Bone = pair.Key,
@@ -82,8 +92,6 @@ namespace MeshTools.Dismemberment.Editor
                         Gizmo = new SkinnedMeshCutColliderGizmo(collider)
                     });
                 }
-            m_selectColliders = true;
-            MarkPreviewDirty();
         }
 
         private void StopColliderSelection()

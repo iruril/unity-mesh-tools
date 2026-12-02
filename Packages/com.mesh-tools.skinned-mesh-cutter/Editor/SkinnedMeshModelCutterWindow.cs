@@ -79,6 +79,9 @@ namespace MeshTools.Dismemberment.Editor
             return components.Length > 1 ? path + " (메시 " + (Array.IndexOf(components, skin) + 1) + ")" : path;
         }
 
+        private bool IsPreviewSourceSelected(SkinnedMeshRenderer skin)
+            => SkinnedMeshCutModelUtility.IsSelected(m_modelSettings.AllRenderers, m_modelSettings.RendererPaths, RendererPath(skin));
+
         private SkinnedMeshRenderer[] SelectedRenderers()
         {
             var sources = ModelRenderers();
@@ -101,6 +104,8 @@ namespace MeshTools.Dismemberment.Editor
                 RecordSettings();
                 m_modelSettings.AllRenderers = all;
                 m_modelSettings.RendererPaths = all ? Array.Empty<string>() : skins.Select(RendererPath).ToArray();
+                if (m_selectColliders) ColliderAction(StartColliderSelection);
+                MarkPreviewDirty();
             }
             foreach (var skin in skins)
             {
@@ -114,6 +119,8 @@ namespace MeshTools.Dismemberment.Editor
                 if (next) selected.Add(path); else selected.Remove(path);
                 m_modelSettings.AllRenderers = false;
                 m_modelSettings.RendererPaths = selected.OrderBy(value => value, StringComparer.Ordinal).ToArray();
+                if (m_selectColliders) ColliderAction(StartColliderSelection);
+                MarkPreviewDirty();
             }
         }
 
@@ -141,8 +148,12 @@ namespace MeshTools.Dismemberment.Editor
 
         protected override void DrawMaskSettings()
         {
-            var skins = ModelRenderers();
-            if (skins.Length == 0) return;
+            var skins = ModelRenderers().Where(IsPreviewSourceSelected).ToArray();
+            if (skins.Length == 0)
+            {
+                EditorGUILayout.HelpBox("마스크를 편집하려면 절단할 메시를 선택하세요.", MessageType.Info);
+                return;
+            }
             int index = Array.FindIndex(skins, skin => RendererPath(skin) == m_maskRendererPath);
             int selected = EditorGUILayout.Popup("마스크 편집 메시", Mathf.Max(0, index), skins.Select(RendererLabel).ToArray());
             string path = RendererPath(skins[selected]);
@@ -205,13 +216,15 @@ namespace MeshTools.Dismemberment.Editor
         private void PublishModelUndo()
         {
             if (this == null) return;
+            if (m_selectColliders) ColliderAction(StartColliderSelection);
             FlushModelMasks();
             MarkPreviewDirty();
         }
 
         private void UpdateModelEditors()
         {
-            if (m_settingsTab != 2) StopModelPainting();
+            if (m_settingsTab != 2 || !SkinnedMeshCutModelUtility.IsSelected(m_modelSettings.AllRenderers,
+                m_modelSettings.RendererPaths, m_maskRendererPath)) StopModelPainting();
             FlushModelMasks();
             m_maskBrushEnabled = m_maskEditors.Values.Any(editor => editor.IsPainting);
             if (m_selectColliders && (m_settingsTab != 1 || m_previewStage == null)) StopColliderSelection();
@@ -248,12 +261,15 @@ namespace MeshTools.Dismemberment.Editor
             if (m_selectColliders) { DrawColliderScene(view); return; }
             if (m_maskBrushEnabled)
             {
-                var skin = ModelRenderers().FirstOrDefault(source => RendererPath(source) == m_maskRendererPath);
+                var skin = ModelRenderers().FirstOrDefault(source => IsPreviewSourceSelected(source) && RendererPath(source) == m_maskRendererPath);
                 if (skin != null) MaskEditor(skin).DrawScene(view);
                 FlushModelMasks();
                 return;
             }
-            base.HandleSceneGui(view);
+            bool showMask = m_showMask;
+            if (m_source != null && !IsPreviewSourceSelected(m_source)) m_showMask = false;
+            try { base.HandleSceneGui(view); }
+            finally { m_showMask = showMask; }
         }
     }
 }

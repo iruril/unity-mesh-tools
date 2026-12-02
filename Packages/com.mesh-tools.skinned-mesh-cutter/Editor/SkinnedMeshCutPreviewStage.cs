@@ -183,6 +183,13 @@ namespace MeshTools.Dismemberment.Editor
             return skin;
         }
 
+        internal void HideModelRenderers()
+        {
+            SetResult(null, null, null, null);
+            foreach (var renderer in m_renderers.Values)
+                if (renderer != null) renderer.enabled = false;
+        }
+
         /// <summary>지정한 애니메이션 시간의 자세를 미리보기 리그에 적용합니다.</summary>
         public void SamplePose(AnimationClip clip, float time)
         {

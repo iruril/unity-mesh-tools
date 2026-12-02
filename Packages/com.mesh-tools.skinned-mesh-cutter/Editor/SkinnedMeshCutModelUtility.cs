@@ -26,6 +26,10 @@ namespace MeshTools.Dismemberment.Editor
             => AnimationUtility.CalculateTransformPath(skin.transform, model.transform)
                 + "|" + Array.IndexOf(skin.GetComponents<SkinnedMeshRenderer>(), skin);
 
+        /// <summary>미리보기에서는 대상이 없는 선택도 허용한다. 출력 시에는 SelectRenderers로 경로를 검증한다.</summary>
+        public static bool IsSelected(bool all, string[] paths, string key)
+            => all || (paths != null && Array.IndexOf(paths, key) >= 0);
+
         /// <summary>호출자가 제공한 키를 사용하므로 기존 프리셋의 경로 형식을 유지할 수 있습니다.</summary>
         public static SkinnedMeshRenderer[] SelectRenderers(SkinnedMeshRenderer[] sources, bool all,
             IEnumerable<string> paths, Func<SkinnedMeshRenderer, string> key)

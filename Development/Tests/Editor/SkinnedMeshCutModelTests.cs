@@ -381,6 +381,52 @@ namespace MeshTools.Dismemberment.Editor.Tests
 
         private SkinnedMeshCutModelSettings Settings => (SkinnedMeshCutModelSettings)Field("m_modelSettings").GetValue(window);
 
+        [Test]
+        public void PreviewSelection_HidesUncheckedReferenceAndRestoresSharedCollider()
+        {
+            var privateBone = Child(bone, "Private");
+            skins[0].bones = new[] { privateBone };
+            skins[0].rootBone = privateBone;
+            bone.gameObject.AddComponent<Rigidbody>();
+            bone.gameObject.AddComponent<BoxCollider>();
+            privateBone.gameObject.AddComponent<Rigidbody>();
+            privateBone.gameObject.AddComponent<BoxCollider>();
+            Set("m_ragdollMode", SkinnedMeshCutRagdollMode.Existing);
+            Settings.AllRenderers = false;
+            Settings.RendererPaths = new[] { SkinnedMeshCutModelUtility.RendererKey(model, skins[1]) };
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            void Call(string name) => typeof(SkinnedMeshModelCutterWindow).GetMethod(name, flags).Invoke(window, null);
+            void Refresh()
+            {
+                Call("StartColliderSelection");
+                Call("RefreshCutPreview");
+            }
+            int Targets() => ((System.Collections.ICollection)Field("m_colliderTargets").GetValue(window)).Count;
+            string[] Display()
+            {
+                var stage = (SkinnedMeshCutPreviewStage)Field("m_previewStage").GetValue(window);
+                return stage.scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<Renderer>(true))
+                    .Where(renderer => renderer.enabled).Select(renderer => renderer.name).ToArray();
+            }
+            Refresh();
+            Assert.That(Display(), Is.EquivalentTo(new[] { "Clothing MODEL" }));
+            Assert.That(Targets(), Is.EqualTo(1));
+            Settings.ExcludedColliders = new[] { "Rig/Bone/Private||0" };
+            var bulk = typeof(SkinnedMeshModelCutterWindow).GetMethod("SetVisibleCollidersExcluded", flags);
+            bulk.Invoke(window, new object[] { true });
+            Assert.That(Settings.ExcludedColliders, Does.Contain("Rig/Bone||0"));
+            bulk.Invoke(window, new object[] { false });
+            Assert.That(Settings.ExcludedColliders, Is.EquivalentTo(new[] { "Rig/Bone/Private||0" }));
+            Settings.RendererPaths = Array.Empty<string>();
+            Refresh();
+            Assert.That(Display(), Is.Empty);
+            Assert.That(Targets(), Is.Zero);
+            Settings.AllRenderers = true;
+            Refresh();
+            Assert.That(Display(), Is.EquivalentTo(new[] { "Body MODEL", "Clothing MODEL" }));
+            Assert.That(Targets(), Is.EqualTo(2));
+        }
+
         private static FieldInfo Field(string name)
         {
             return typeof(SkinnedMeshModelCutterWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
