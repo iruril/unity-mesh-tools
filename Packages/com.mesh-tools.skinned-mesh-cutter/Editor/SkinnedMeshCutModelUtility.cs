@@ -22,6 +22,16 @@ namespace MeshTools.Dismemberment.Editor
                     .ThenByDescending(skin => skin.sharedMesh.vertexCount).FirstOrDefault();
         }
 
+        /// <summary>기준 스킨과 본을 공유하지 않는 부속 스킨의 전용 본 루트를 반환합니다.</summary>
+        public static Transform GetAccessoryBoneRoot(SkinnedMeshRenderer skin, SkinnedMeshRenderer reference)
+        {
+            if (skin == null || reference == null || skin == reference || skin.rootBone == null) return null;
+            Transform root = skin.rootBone;
+            if ((reference.rootBone != null && reference.rootBone.IsChildOf(root))
+                || reference.bones.Any(bone => bone != null && bone.IsChildOf(root))) return null;
+            return skin.bones.Any(bone => bone != null && bone.IsChildOf(root)) ? root : null;
+        }
+
         public static string RendererKey(GameObject model, SkinnedMeshRenderer skin)
             => AnimationUtility.CalculateTransformPath(skin.transform, model.transform)
                 + "|" + Array.IndexOf(skin.GetComponents<SkinnedMeshRenderer>(), skin);

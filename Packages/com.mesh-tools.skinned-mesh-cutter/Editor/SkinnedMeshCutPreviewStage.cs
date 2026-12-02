@@ -174,6 +174,11 @@ namespace MeshTools.Dismemberment.Editor
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (m_renderers.TryGetValue(source, out var cached) && cached != null) return cached;
+            // 포즈 샘플링 전에 가중치가 없는 끝 본과 보조 체인도 같은 계층에 준비한다.
+            var accessoryRoot = SkinnedMeshCutModelUtility.GetAccessoryBoneRoot(source, m_source);
+            if (accessoryRoot != null)
+                foreach (Transform node in accessoryRoot.GetComponentsInChildren<Transform>(true))
+                    ClonePath(node);
             var skin = IncludePath(source.transform).gameObject.AddComponent<SkinnedMeshRenderer>();
             EditorUtility.CopySerialized(source, skin);
             skin.bones = Array.ConvertAll(source.bones, bone => bone != null ? IncludePath(bone) : null);

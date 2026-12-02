@@ -118,6 +118,39 @@ namespace MeshTools.Dismemberment.Editor.Tests
             Assert.That(skins.All(skin => skin.enabled), Is.True);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AccessoryTipsFollowOnlyTheSelectedSkin(bool includeAccessory)
+        {
+            Transform accessory = Child(bone, "Accessory");
+            Transform tip = Child(accessory, "Tip");
+            tip.localPosition = new Vector3(0.1f, 0.2f, -0.3f);
+            tip.gameObject.SetActive(false);
+            tip.gameObject.AddComponent<BoxCollider>();
+            Child(bone, "Unrelated");
+            skins[1].bones = new[] { accessory };
+            skins[1].rootBone = accessory;
+            skins[1].sharedMesh.bindposes = new[] { accessory.worldToLocalMatrix * skins[1].transform.localToWorldMatrix };
+            if (!includeAccessory)
+            {
+                Settings.AllRenderers = false;
+                Settings.RendererPaths = new[] { SkinnedMeshCutModelUtility.RendererKey(model, skins[0]) };
+            }
+
+            foreach (var output in window.GenerateAssets().OfType<GameObject>())
+            {
+                var exported = output.transform.Find("Model/Rig/Bone/Accessory");
+                Assert.That(exported != null, Is.EqualTo(includeAccessory));
+                Assert.That(output.transform.Find("Model/Rig/Bone/Unrelated"), Is.Null);
+                if (!includeAccessory) continue;
+                var exportedTip = exported.Find("Tip");
+                Assert.That(exportedTip, Is.Not.Null);
+                Assert.That(exportedTip.localPosition, Is.EqualTo(tip.localPosition));
+                Assert.That(exportedTip.gameObject.activeSelf, Is.False);
+                Assert.That(exportedTip.GetComponent<Collider>(), Is.Null);
+            }
+        }
+
         [Test]
         public void SubsetSelection_ExportsOnlySelectedRenderer()
         {
