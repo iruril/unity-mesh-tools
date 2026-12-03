@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -8,7 +7,14 @@ namespace MeshTools.Dismemberment.Editor
     public sealed partial class SkinnedMeshModelCutterWindow
     {
         private int m_boneSide;
-        private string m_boneReport;
+        protected override SkinnedMeshCutBonePlan BuildSceneBonePlan()
+            => m_modelSettings != null && m_modelSettings.ExportBoneMap ? PreviewBonePlan(m_boneSide == 0) : null;
+
+        protected override int SceneBonePreviewSide => m_selectColliders ? 0 : m_boneSide == 0 ? 1 : -1;
+
+        protected override void StoreSceneBoneExclusions(Transform[] branches)
+            => SetExclusions(branches.Select(t => AnimationUtility.CalculateTransformPath(t, m_model.transform))
+                .OrderBy(path => path, System.StringComparer.Ordinal).ToArray());
 
         private void DrawBoneSettings()
         {
@@ -17,11 +23,12 @@ namespace MeshTools.Dismemberment.Editor
             {
                 RecordSettings();
                 m_modelSettings.ExportBoneMap = enabled;
+                if (!enabled) StopSceneBonePreview();
                 MarkPreviewDirty();
             }
             if (!enabled) return;
             int side = GUILayout.Toolbar(m_boneSide, new[] { "PART 본", "REMAIN 본" });
-            if (side != m_boneSide) { m_boneSide = side; m_boneReport = null; }
+            if (side != m_boneSide) { m_boneSide = side; MarkPreviewDirty(); }
             var paths = m_modelSettings.BoneExclusions(side == 0);
             EditorGUILayout.HelpBox("제외할 가지의 루트를 추가하세요. 스키닝에 쓰이는 본과 그 상위 경로는 항상 보존합니다.", MessageType.Info);
             var add = (Transform)EditorGUILayout.ObjectField("제외할 가지 추가", null, typeof(Transform), true);
@@ -44,19 +51,16 @@ namespace MeshTools.Dismemberment.Editor
                         SetExclusions(paths.Where(value => value != path).ToArray());
                 }
             }
-            if (GUILayout.Button("현재 절단 결과의 본 미리보기"))
+            if (GUILayout.Button(SceneBonePreviewVisible ? "씬에서 영향 본 숨기기" : "씬에서 영향 본 보기"))
             {
-                try
+                if (SceneBonePreviewVisible) StopSceneBonePreview();
+                else
                 {
-                    var plan = PreviewBonePlan(side == 0);
-                    m_boneReport = string.Join("\n", plan.Entries.Select(pair =>
-                        (pair.Key == m_model.transform ? m_model.name : AnimationUtility.CalculateTransformPath(pair.Key, m_model.transform))
-                        + "  ·  " + BoneReasonLabel(pair.Value)).OrderBy(line => line, StringComparer.Ordinal));
-                    if (m_boneReport.Length == 0) m_boneReport = "이쪽에 출력할 메시가 없습니다.";
+                    StopColliderSelection();
+                    StopModelPainting();
+                    StartSceneBonePreview();
                 }
-                catch (Exception error) { m_boneReport = error.Message; }
             }
-            if (m_boneReport != null) EditorGUILayout.HelpBox(m_boneReport, MessageType.None);
         }
 
         private void SetExclusions(string[] paths)
@@ -65,24 +69,6 @@ namespace MeshTools.Dismemberment.Editor
             if (m_boneSide == 0) m_modelSettings.ExcludedPartBoneBranches = paths;
             else m_modelSettings.ExcludedRemainingBoneBranches = paths;
             MarkPreviewDirty();
-        }
-
-        private static string BoneReasonLabel(SkinnedMeshCutBonePlan.Reason reason)
-        {
-            switch (reason)
-            {
-                case SkinnedMeshCutBonePlan.Reason.SkinWeight: return "스키닝 가중치";
-                case SkinnedMeshCutBonePlan.Reason.RootBone: return "스킨 루트";
-                case SkinnedMeshCutBonePlan.Reason.Renderer: return "렌더러";
-                case SkinnedMeshCutBonePlan.Reason.RetainedBranch: return "유지한 가지";
-                default: return "상위 경로";
-            }
-        }
-
-        protected override void MarkPreviewDirty()
-        {
-            m_boneReport = null;
-            base.MarkPreviewDirty();
         }
 
         private SkinnedMeshCutBonePlan NewBonePlan(bool part)

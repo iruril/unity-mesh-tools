@@ -65,6 +65,7 @@ namespace MeshTools.Dismemberment.Editor
 
         private void StartColliderSelection()
         {
+            StopSceneBonePreview();
             StopColliderSelection();
             StopModelPainting();
             OpenPosePreview();

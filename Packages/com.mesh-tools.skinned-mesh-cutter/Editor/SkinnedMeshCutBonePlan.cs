@@ -19,6 +19,23 @@ namespace MeshTools.Dismemberment.Editor
         private readonly Dictionary<Transform, Reason> entries = new Dictionary<Transform, Reason>();
 
         public IReadOnlyDictionary<Transform, Reason> Entries => entries;
+        public IEnumerable<Transform> ExcludedBranches => excluded;
+
+        /// <summary>선택한 본 밑의 보조 가지 정책만 바꾼 새 제외 목록을 만든다.</summary>
+        public Transform[] EditChildBranches(Transform parent, bool include)
+        {
+            if (parent == null || !parent.IsChildOf(model)) throw new ArgumentException("모델의 본을 선택하세요.");
+            if (excluded.Any(root => parent.IsChildOf(root)))
+                throw new InvalidOperationException("상위의 제외 가지를 먼저 복원하세요.");
+            var next = new HashSet<Transform>(excluded.Where(root => !root.IsChildOf(parent)));
+            if (!include)
+                foreach (Transform child in parent)
+                {
+                    ValidatePath(child);
+                    next.Add(child);
+                }
+            return next.ToArray();
+        }
 
         public SkinnedMeshCutBonePlan(Transform model, IEnumerable<SkinnedMeshRenderer> modelSkins,
             IEnumerable<string> excludedBranches)

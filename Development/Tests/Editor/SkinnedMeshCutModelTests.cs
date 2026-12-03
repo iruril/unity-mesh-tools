@@ -514,6 +514,34 @@ namespace MeshTools.Dismemberment.Editor.Tests
         }
 
         [Test]
+        public void SceneChildBranchEditsPreserveParentOtherBranchesAndOtherSide()
+        {
+            var accessory = Child(bone, "Accessory");
+            var tip = Child(accessory, "Tip");
+            var outside = Child(bone.parent, "Outside");
+            foreach (var skin in skins) skin.rootBone = bone.parent;
+            Settings.ExportBoneMap = true;
+            Settings.ExcludedPartBoneBranches = new[] { "Rig/Outside", "Rig/Bone/Accessory/Tip" };
+            var plan = window.PreviewBonePlan(true);
+            var stripped = plan.EditChildBranches(bone, false);
+            Assert.That(stripped, Is.EquivalentTo(new[] { accessory, outside }));
+            WriteExclusions(stripped);
+            plan = window.PreviewBonePlan(true);
+            Assert.That(plan.Entries.ContainsKey(bone), Is.True);
+            Assert.That(plan.Entries.ContainsKey(accessory), Is.False);
+            Assert.That(plan.Entries.ContainsKey(tip), Is.False);
+            Assert.Throws<InvalidOperationException>(() => plan.EditChildBranches(accessory, true));
+            WriteExclusions(plan.EditChildBranches(bone, true));
+            Assert.That(window.PreviewBonePlan(true).Entries.ContainsKey(tip), Is.True);
+            Assert.That(window.PreviewBonePlan(true).Entries.ContainsKey(outside), Is.False);
+            Assert.That(window.PreviewBonePlan(false).Entries.ContainsKey(outside), Is.True);
+
+            void WriteExclusions(Transform[] roots) => typeof(SkinnedMeshModelCutterWindow)
+                .GetMethod("StoreSceneBoneExclusions", BindingFlags.NonPublic | BindingFlags.Instance)
+                .Invoke(window, new object[] { roots });
+        }
+
+        [Test]
         public void ExcludingWeightedBranchKeepsSkinAndAncestorsOnlyOnRequestedSide()
         {
             var tip = Child(bone, "Tip");

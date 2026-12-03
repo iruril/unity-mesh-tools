@@ -14,6 +14,7 @@ namespace MeshTools.Dismemberment.Editor
         /// <summary>설정 변경 후 절단 미리보기 재계산을 예약합니다.</summary>
         protected virtual void MarkPreviewDirty()
         {
+            m_sceneBonesDirty = true;
             m_previewDirty = true;
             m_previewRequestedAt = EditorApplication.timeSinceStartup;
             SceneView.RepaintAll();
@@ -51,6 +52,7 @@ namespace MeshTools.Dismemberment.Editor
             {
                 RefreshCutPreview();
             }
+            UpdateSceneBonePreview();
         }
 
         /// <summary>현재 설정으로 절단을 계산하고 미리보기 또는 진단 경계를 갱신합니다.</summary>
@@ -118,6 +120,7 @@ namespace MeshTools.Dismemberment.Editor
         /// <summary>작성 포즈 스테이지를 닫고 편집 기준을 원본으로 복원합니다.</summary>
         protected void ClosePosePreview()
         {
+            StopSceneBonePreview();
             if (m_previewStage == null)
             {
                 return;
@@ -306,7 +309,7 @@ namespace MeshTools.Dismemberment.Editor
                 Handles.Label(position, m_previewError == null ? "PART →" : "절단 범위를 확인하세요");
                 DrawMaskScene(view);
 
-                if (m_maskBrushEnabled)
+                if (m_maskBrushEnabled || SceneBonePreviewVisible)
                 {
                     return;
                 }

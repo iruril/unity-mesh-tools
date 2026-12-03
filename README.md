@@ -7,7 +7,7 @@ Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, �
 Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.3.0
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.3.1
 ```
 
 | Unity 버전 | ProBuilder 버전 |
@@ -30,7 +30,11 @@ https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.ski
 
 ## 절단 출력의 본 연결
 
-모델 설정에서 **출력에 원본 본 연결 저장**을 켜면 각 출력 프리팹에 `SkinnedMeshCutBoneMap`이 추가됩니다. PART와 REMAIN의 제외할 가지를 각각 지정하고 **현재 절단 결과의 본 미리보기**로 경로와 보존 이유를 확인합니다. 이 옵션은 기본으로 꺼져 있습니다.
+모델 설정에서 **출력에 원본 본 연결 저장**을 켜면 각 출력 프리팹에 `SkinnedMeshCutBoneMap`이 추가됩니다. PART와 REMAIN의 제외할 가지를 각각 지정하고 **씬에서 영향 본 보기**를 누르면 해당 출력에 남는 본과 부모 연결이 모델 위에 표시됩니다. 색은 보존 이유를 나타내며, 본에 마우스를 올리면 이름이 표시됩니다. 이 옵션은 기본으로 꺼져 있습니다.
+
+씬에서 본을 클릭하고 **자식 가지 스트립**을 선택하면 그 본의 직계 자식부터 하위를 제외합니다. **자식 가지 포함**은 그 아래의 제외 설정을 해제합니다. 빨간 테두리를 클릭하면 **이 제외 가지 복원**으로 한 가지만 복원할 수 있습니다. 스킨에 필요한 본과 부모 경로는 항상 남습니다.
+
+전용 편집 창에서 같은 표시를 사용하려면 `SkinnedMeshCutterWindowBase.BuildSceneBonePlan`으로 본 목록을 제공하고 `StoreSceneBoneExclusions`에서 수정된 제외 목록을 저장합니다. `StartSceneBonePreview()`와 `StopSceneBonePreview()`로 표시를 전환합니다. REMAIN 쪽을 표시할 때는 `SceneBonePreviewSide`에 -1을 반환합니다.
 
 출력에 면이 있는 스킨의 루트 아래에서 보조 본을 보존합니다. 제외한 가지에서도 실제 가중치가 있는 본, 스킨 루트와 필수 상위 경로는 남습니다. 한쪽에만 남은 부속 스킨의 독립 골격은 그쪽에 포함됩니다. 별도로 선택한 물리 구성에는 추가 Transform이 필요할 수 있습니다.
 
