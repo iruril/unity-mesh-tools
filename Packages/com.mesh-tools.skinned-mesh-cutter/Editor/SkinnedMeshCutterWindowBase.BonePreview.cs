@@ -112,6 +112,13 @@ namespace MeshTools.Dismemberment.Editor
         private void DrawSceneBones(SceneView view)
         {
             if (m_previewStage == null || StageUtility.GetCurrentStage() != m_previewStage) return;
+            // 본은 월드 좌표다. 그리기와 클릭 검사가 같은 좌표계를 사용해야 한다.
+            using (WorldHandleScope())
+                DrawSceneBoneOverlay(view);
+        }
+
+        private void DrawSceneBoneOverlay(SceneView view)
+        {
             if (Event.current.type == EventType.MouseMove) view.Repaint();
             var offset = m_showResult && !m_maskBrushEnabled && string.IsNullOrEmpty(m_previewError)
                 ? m_boneSeparationNormal * (m_previewSeparation * SceneBonePreviewSide) : Vector3.zero;
@@ -136,7 +143,7 @@ namespace MeshTools.Dismemberment.Editor
                         {
                             if (retained && bone.parent != null && m_sceneBones.ContainsKey(bone.parent))
                                 Handles.DrawAAPolyLine(2f, bone.parent.position + offset, position);
-                            float radius = HandleUtility.GetHandleSize(position) * 0.035f;
+                            float radius = HandleUtility.GetHandleSize(position) * 0.055f;
                             if (retained) Handles.DrawSolidDisc(position, view.camera.transform.forward, radius);
                             if (m_sceneBonePlan.ExcludedBranches.Contains(pair.Value))
                                 using (new Handles.DrawingScope(ExclusionColor))
@@ -154,8 +161,8 @@ namespace MeshTools.Dismemberment.Editor
                 string detail = m_sceneBonesDirty ? "계산 중…" : m_sceneBoneStatus;
                 if (hovered != null) detail = hovered.name + " · " +
                     (m_sceneBones.TryGetValue(hovered, out var reason) ? BoneRoles[(int)reason] : "제외 가지");
-                const float width = 120f;
-                GUI.Box(new Rect(12f, 12f, width, 138f), GUIContent.none, EditorStyles.helpBox);
+                const float width = 168f;
+                GUI.Box(new Rect(12f, 12f, width, 156f), GUIContent.none, EditorStyles.helpBox);
                 GUI.Label(new Rect(20f, 15f, width - 12f, 20f), "영향 본", EditorStyles.boldLabel);
                 for (int i = 0; i < BoneRoles.Length; i++)
                 {
@@ -165,12 +172,13 @@ namespace MeshTools.Dismemberment.Editor
                 }
                 EditorGUI.DrawRect(new Rect(22f, 126f, 9f, 9f), ExclusionColor);
                 GUI.Label(new Rect(37f, 122f, width - 25f, 18f), "제외 가지");
+                GUI.Label(new Rect(20f, 143f, width - 12f, 18f), "본 점 클릭 · 자식 가지 편집", EditorStyles.miniLabel);
                 if (detail != null)
                 {
                     var content = new GUIContent(detail);
                     float available = Mathf.Max(80f, view.position.width - 24f);
                     float w = Mathf.Min(available, EditorStyles.helpBox.CalcSize(content).x + 12f);
-                    GUI.Box(new Rect(12f, 152f, w, EditorStyles.helpBox.CalcHeight(content, w) + 4f), content, EditorStyles.helpBox);
+                    GUI.Box(new Rect(12f, 170f, w, EditorStyles.helpBox.CalcHeight(content, w) + 4f), content, EditorStyles.helpBox);
                 }
             }
             finally { Handles.EndGUI(); }

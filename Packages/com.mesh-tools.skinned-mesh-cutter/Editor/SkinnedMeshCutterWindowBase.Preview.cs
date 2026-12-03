@@ -223,6 +223,10 @@ namespace MeshTools.Dismemberment.Editor
 
         #region 씬 핸들
 
+        // 매개변수 없는 DrawingScope는 기본 구조체여서 해제할 때 영행렬을 복원한다.
+        protected static Handles.DrawingScope WorldHandleScope()
+            => new Handles.DrawingScope(Color.white, Matrix4x4.identity);
+
         /// <summary>Undo·Redo 이후 마스크와 절단 미리보기를 다시 계산합니다.</summary>
         protected void HandleUndoRedo()
         {
@@ -282,7 +286,7 @@ namespace MeshTools.Dismemberment.Editor
                 position - halfU + halfV
             };
 
-            using (new Handles.DrawingScope())
+            using (WorldHandleScope())
             {
                 Handles.DrawSolidRectangleWithOutline(corners, new Color(1f, 0.5f, 0f, 0.08f), Color.yellow);
                 Handles.color = m_previewError == null ? Color.green : Color.red;

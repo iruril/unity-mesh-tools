@@ -514,6 +514,28 @@ namespace MeshTools.Dismemberment.Editor.Tests
         }
 
         [Test]
+        public void WorldHandleScopeProjectsBonesInWorldSpaceAndRestoresTheCaller()
+        {
+            var point = new Vector3(1f, 2f, 3f);
+            var incoming = Matrix4x4.Translate(new Vector3(2f, 3f, 4f));
+            using (new Handles.DrawingScope(Color.yellow, incoming))
+            {
+                using (WorldHandleProbe.Open())
+                {
+                    Assert.That(Handles.matrix.MultiplyPoint3x4(point), Is.EqualTo(point));
+                    Assert.That(Handles.color, Is.EqualTo(Color.white));
+                }
+                Assert.That(Handles.matrix, Is.EqualTo(incoming));
+                Assert.That(Handles.color, Is.EqualTo(Color.yellow));
+            }
+        }
+
+        private sealed class WorldHandleProbe : SkinnedMeshCutterWindowBase
+        {
+            internal static Handles.DrawingScope Open() => WorldHandleScope();
+        }
+
+        [Test]
         public void SceneChildBranchEditsPreserveParentOtherBranchesAndOtherSide()
         {
             var accessory = Child(bone, "Accessory");
