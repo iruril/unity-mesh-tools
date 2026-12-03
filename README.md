@@ -7,7 +7,7 @@ Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, �
 Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.3.3
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.3.4
 ```
 
 | Unity 버전 | ProBuilder 버전 |
@@ -30,9 +30,9 @@ https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.ski
 
 ## 절단 출력의 본 연결
 
-모델 설정에서 **출력에 원본 본 연결 저장**을 켜면 각 출력 프리팹에 `SkinnedMeshCutBoneMap`이 추가됩니다. PART와 REMAIN의 제외할 가지를 각각 지정하고 **씬에서 영향 본 보기**를 누르면 해당 출력에 남는 본과 부모 연결이 모델 위에 표시됩니다. 색은 보존 이유를 나타내며, 본에 마우스를 올리면 이름이 표시됩니다. 이 옵션은 기본으로 꺼져 있습니다.
+모델 설정에서 **출력에 원본 본 연결 저장**을 켜면 각 출력 프리팹에 `SkinnedMeshCutBoneMap`이 추가됩니다. PART와 REMAIN의 가지를 각각 설정할 수 있습니다. **씬에서 영향 본 보기**를 누르면 포함 가지는 초록색 점, 제외 가지는 빨간색 원으로 표시됩니다.
 
-씬에서 본 점을 **한 번 클릭**하면 그 본의 자식 가지를 모두 자릅니다. **같은 점을 다시 클릭**하면 자식 가지를 모두 포함합니다. 개별 제외 가지의 빨간 테두리를 클릭하면 그 가지만 복원합니다. 일부 자식만 제외된 본은 첫 클릭으로 나머지도 자릅니다. 스킨에 필요한 본과 부모 경로는 항상 남습니다. 점이 겹칠 때는 흰 테두리와 본 이름으로 클릭 대상을 확인할 수 있습니다.
+**점 하나를 클릭**하면 그 본과 모든 자손이 함께 제외되거나 포함됩니다. 끝 본도 한 점씩 바꿀 수 있습니다. 제외된 가지 안에서 일부만 다시 포함하면 형제 가지의 제외는 유지됩니다. 점이 겹칠 때는 흰 테두리와 본 이름으로 대상을 확인하세요. 스키닝에 필요한 본과 그 부모 경로는 제외 설정에서도 출력에 보존됩니다.
 
 전용 편집 창에서 같은 표시를 사용하려면 `SkinnedMeshCutterWindowBase.BuildSceneBonePlan`으로 본 목록을 제공하고 `StoreSceneBoneExclusions`에서 수정된 제외 목록을 저장합니다. `StartSceneBonePreview()`와 `StopSceneBonePreview()`로 표시를 전환합니다. REMAIN 쪽을 표시할 때는 `SceneBonePreviewSide`에 -1을 반환합니다.
 

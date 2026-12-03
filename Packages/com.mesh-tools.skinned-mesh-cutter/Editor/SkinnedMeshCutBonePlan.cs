@@ -22,6 +22,58 @@ namespace MeshTools.Dismemberment.Editor
         public IReadOnlyDictionary<Transform, Reason> Entries => entries;
         public IEnumerable<Transform> ExcludedBranches => excluded;
 
+        /// <summary>선택한 출력 리그의 가지와 제외 설정을 모은다. 스키닝 필수 본의 보존 여부는 Entries가 담당한다.</summary>
+        public IReadOnlyDictionary<Transform, bool> GetBranchInclusion()
+        {
+            var branches = new Dictionary<Transform, bool>();
+            foreach (var root in includedRoots) Collect(root, ExcludedAncestor(root) == null);
+            foreach (var pair in entries)
+                if (pair.Value == Reason.SkinWeight && pair.Key != model && !branches.ContainsKey(pair.Key))
+                    branches.Add(pair.Key, ExcludedAncestor(pair.Key) == null);
+            return branches;
+
+            void Collect(Transform bone, bool include)
+            {
+                if (UnusedRigNode(bone) || branches.ContainsKey(bone)) return;
+                include = include && !excluded.Contains(bone);
+                if (bone != model) branches.Add(bone, include);
+                foreach (Transform child in bone) Collect(child, include);
+            }
+        }
+
+        private Transform ExcludedAncestor(Transform bone)
+        {
+            Transform highest = null;
+            for (var node = bone; node != null && node != model; node = node.parent)
+                if (excluded.Contains(node)) highest = node;
+            return highest;
+        }
+
+        /// <summary>클릭한 본 자체와 모든 자손에 적용할 제외 목록을 반환한다.</summary>
+        public Transform[] SetBranchIncluded(Transform bone, bool include)
+        {
+            if (bone == null || bone == model || !bone.IsChildOf(model))
+                throw new ArgumentException("모델 하위의 가지를 선택하세요.");
+            ValidatePath(bone);
+            var ancestor = ExcludedAncestor(bone);
+            if (!include && ancestor != null) return excluded.ToArray();
+            var replaced = ancestor != null ? ancestor : bone;
+            var next = new HashSet<Transform>(excluded.Where(root => !root.IsChildOf(replaced)));
+            if (!include) next.Add(bone);
+            else if (ancestor != null)
+            {
+                // 제외된 조상 아래에서 한 가지만 복원하면 경로상의 형제 가지들은 계속 제외한다.
+                for (var child = bone; child != ancestor; child = child.parent)
+                    foreach (Transform sibling in child.parent)
+                        if (sibling != child)
+                        {
+                            ValidatePath(sibling);
+                            next.Add(sibling);
+                        }
+            }
+            return next.ToArray();
+        }
+
         /// <summary>이미 일부만 제외된 경우에는 남은 자식도 제외하고, 전부 제외된 경우에 다시 포함한다.</summary>
         public BranchToggle GetBranchToggle(Transform bone)
         {
@@ -107,11 +159,14 @@ namespace MeshTools.Dismemberment.Editor
 
         private void Include(Transform bone)
         {
-            if (excluded.Contains(bone) || (rigRoots.Contains(bone) && !includedRoots.Contains(bone))
-                || (rendererNodes.Contains(bone) && !entries.ContainsKey(bone))) return;
+            if (excluded.Contains(bone) || UnusedRigNode(bone)) return;
             Require(bone, Reason.RetainedBranch);
             foreach (Transform child in bone) Include(child);
         }
+
+        private bool UnusedRigNode(Transform bone) =>
+            (rigRoots.Contains(bone) && !includedRoots.Contains(bone))
+            || (rendererNodes.Contains(bone) && !entries.ContainsKey(bone));
 
         private void ValidatePath(Transform bone)
         {

@@ -1,20 +1,16 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
-using Reason = MeshTools.Dismemberment.Editor.SkinnedMeshCutBonePlan.Reason;
-using BranchToggle = MeshTools.Dismemberment.Editor.SkinnedMeshCutBonePlan.BranchToggle;
 
 namespace MeshTools.Dismemberment.Editor
 {
     public partial class SkinnedMeshCutterWindowBase
     {
-        private readonly Dictionary<Transform, Reason> m_sceneBones = new Dictionary<Transform, Reason>();
-        private readonly Dictionary<Transform, (Transform source, BranchToggle toggle)> m_bonePoints
-            = new Dictionary<Transform, (Transform, BranchToggle)>();
+        private readonly Dictionary<Transform, (Transform source, bool included)> m_bonePoints
+            = new Dictionary<Transform, (Transform, bool)>();
         private SkinnedMeshCutBonePlan m_sceneBonePlan;
         private bool m_sceneBonesDirty;
         private string m_sceneBoneStatus;
@@ -53,7 +49,6 @@ namespace MeshTools.Dismemberment.Editor
             if (!SceneBonePreviewVisible) return;
             SceneView.duringSceneGui -= DrawSceneBones;
             SceneBonePreviewVisible = false;
-            m_sceneBones.Clear();
             m_bonePoints.Clear();
             m_sceneBonePlan = null;
             m_sceneBoneStatus = null;
@@ -78,7 +73,6 @@ namespace MeshTools.Dismemberment.Editor
 
         private void RefreshSceneBones()
         {
-            m_sceneBones.Clear();
             m_bonePoints.Clear();
             m_sceneBonePlan = null;
             try
@@ -86,25 +80,24 @@ namespace MeshTools.Dismemberment.Editor
                 var plan = BuildSceneBonePlan();
                 if (plan == null) { StopSceneBonePreview(); return; }
                 bool addedPath = false;
-                foreach (var source in plan.Entries.Keys.Union(plan.ExcludedBranches))
+                foreach (var branch in plan.GetBranchInclusion())
                 {
+                    var source = branch.Key;
                     var clone = m_previewStage.Map(source);
                     if (clone == null)
                     {
                         clone = m_previewStage.IncludePath(source);
                         addedPath = true;
                     }
-                    m_bonePoints.Add(clone, (source, plan.GetBranchToggle(source)));
-                    if (plan.Entries.TryGetValue(source, out var reason)) m_sceneBones.Add(clone, reason);
+                    m_bonePoints.Add(clone, (source, branch.Value));
                 }
                 if (addedPath) m_previewStage.SamplePose(m_poseClip, m_poseTime);
                 m_boneSeparationNormal = BuildSettings().Rotation * Vector3.forward;
                 m_sceneBonePlan = plan;
-                m_sceneBoneStatus = m_sceneBones.Count == 0 ? "표시할 본이 없습니다." : null;
+                m_sceneBoneStatus = m_bonePoints.Count == 0 ? "표시할 가지가 없습니다." : null;
             }
             catch (Exception error)
             {
-                m_sceneBones.Clear();
                 m_bonePoints.Clear();
                 m_sceneBoneStatus = error.Message;
             }
@@ -112,11 +105,7 @@ namespace MeshTools.Dismemberment.Editor
             SceneView.RepaintAll();
         }
 
-        private static readonly Color[] BoneColors = {
-            new Color(0.84f, 0.86f, 0.90f), new Color(1f, 0.72f, 0.20f), new Color(0.94f, 0.52f, 1f),
-            new Color(0.43f, 1f, 0.45f), new Color(0.18f, 0.85f, 1f)
-        };
-        private static readonly string[] BoneRoles = { "상위 경로", "보조 가지", "렌더러", "스킨 루트", "스키닝 가중치" };
+        private static readonly Color InclusionColor = new Color(0.43f, 1f, 0.45f);
         private static readonly Color ExclusionColor = new Color(1f, 0.35f, 0.30f);
 
         private void DrawSceneBones(SceneView view)
@@ -139,8 +128,6 @@ namespace MeshTools.Dismemberment.Editor
             if (HandleBoneClick(ev.GetTypeForControl(control), ev, control, hovered)) ev.Use();
             if (Event.current.type != EventType.Repaint) return;
             var depthTest = Handles.zTest;
-            Transform readOnlyPoint = null;
-            float readOnlyDistance = 64f;
             try
             {
                 Handles.zTest = CompareFunction.Always;
@@ -152,21 +139,13 @@ namespace MeshTools.Dismemberment.Editor
                         var position = bone.position + offset;
                         var point = HandleUtility.WorldToGUIPointWithDepth(position);
                         if (point.z <= 0f) continue;
-                        if (hovered == null)
+                        using (new Handles.DrawingScope(pair.Value.included ? InclusionColor : ExclusionColor))
                         {
-                            float distance = ((Vector2)point - ev.mousePosition).sqrMagnitude;
-                            if (distance < readOnlyDistance) { readOnlyDistance = distance; readOnlyPoint = bone; }
-                        }
-                        bool retained = m_sceneBones.TryGetValue(bone, out var reason);
-                        using (new Handles.DrawingScope(retained ? BoneColors[(int)reason] : ExclusionColor))
-                        {
-                            if (retained && bone.parent != null && m_sceneBones.ContainsKey(bone.parent))
+                            if (bone.parent != null && m_bonePoints.ContainsKey(bone.parent))
                                 Handles.DrawAAPolyLine(2f, bone.parent.position + offset, position);
                             float radius = HandleUtility.GetHandleSize(position) * 0.055f;
-                            if (retained) Handles.DrawSolidDisc(position, view.camera.transform.forward, radius);
-                            if (pair.Value.toggle == BranchToggle.Include || m_sceneBonePlan.ExcludedBranches.Contains(pair.Value.source))
-                                using (new Handles.DrawingScope(ExclusionColor))
-                                    Handles.DrawWireDisc(position, view.camera.transform.forward, radius * 1.7f);
+                            if (pair.Value.included) Handles.DrawSolidDisc(position, view.camera.transform.forward, radius);
+                            else Handles.DrawWireDisc(position, view.camera.transform.forward, radius);
                             if (bone == hovered)
                                 using (new Handles.DrawingScope(Color.white))
                                     Handles.DrawWireDisc(position, view.camera.transform.forward, radius * 2.2f);
@@ -179,28 +158,18 @@ namespace MeshTools.Dismemberment.Editor
             try
             {
                 string detail = m_sceneBonesDirty ? "계산 중…" : m_sceneBoneStatus;
-                if (hovered != null) detail = hovered.name +
-                    (m_bonePoints[hovered].toggle == BranchToggle.Include ? " · 클릭하면 포함" : " · 클릭하면 자식 가지 자르기");
-                else if (readOnlyPoint != null) detail = readOnlyPoint.name + " · " +
-                    (m_sceneBones.TryGetValue(readOnlyPoint, out var reason) ? BoneRoles[(int)reason] : "제외 가지");
-                const float width = 168f;
-                GUI.Box(new Rect(12f, 12f, width, 156f), GUIContent.none, EditorStyles.helpBox);
-                GUI.Label(new Rect(20f, 15f, width - 12f, 20f), "영향 본", EditorStyles.boldLabel);
-                for (int i = 0; i < BoneRoles.Length; i++)
-                {
-                    float y = 37f + 17f * i;
-                    EditorGUI.DrawRect(new Rect(22f, y + 4f, 9f, 9f), BoneColors[i]);
-                    GUI.Label(new Rect(37f, y, width - 25f, 18f), BoneRoles[i]);
-                }
-                EditorGUI.DrawRect(new Rect(22f, 126f, 9f, 9f), ExclusionColor);
-                GUI.Label(new Rect(37f, 122f, width - 25f, 18f), "제외 가지");
-                GUI.Label(new Rect(20f, 143f, width - 12f, 18f), "클릭으로 자르기 / 다시 포함", EditorStyles.miniLabel);
+                if (hovered != null) detail = hovered.name;
+                GUI.Box(new Rect(12f, 12f, 158f, 24f), GUIContent.none, EditorStyles.helpBox);
+                EditorGUI.DrawRect(new Rect(20f, 20f, 9f, 9f), InclusionColor);
+                GUI.Label(new Rect(33f, 15f, 62f, 18f), "포함 가지");
+                EditorGUI.DrawRect(new Rect(95f, 20f, 9f, 9f), ExclusionColor);
+                GUI.Label(new Rect(108f, 15f, 61f, 18f), "제외 가지");
                 if (detail != null)
                 {
                     var content = new GUIContent(detail);
                     float available = Mathf.Max(80f, view.position.width - 24f);
                     float w = Mathf.Min(available, EditorStyles.helpBox.CalcSize(content).x + 12f);
-                    GUI.Box(new Rect(12f, 170f, w, EditorStyles.helpBox.CalcHeight(content, w) + 4f), content, EditorStyles.helpBox);
+                    GUI.Box(new Rect(12f, 38f, w, EditorStyles.helpBox.CalcHeight(content, w) + 4f), content, EditorStyles.helpBox);
                 }
             }
             finally { Handles.EndGUI(); }
@@ -213,7 +182,8 @@ namespace MeshTools.Dismemberment.Editor
             if (controlEvent != EventType.MouseDown || ev.button != 0 || HandleUtility.nearestControl != control) return false;
             try
             {
-                StoreSceneBoneExclusions(m_sceneBonePlan.ToggleBranch(m_bonePoints[hovered].source));
+                var point = m_bonePoints[hovered];
+                StoreSceneBoneExclusions(m_sceneBonePlan.SetBranchIncluded(point.source, !point.included));
                 m_lastClickedBone = hovered;
                 m_lastBoneClickPosition = ev.mousePosition;
                 MarkPreviewDirty();
@@ -233,11 +203,11 @@ namespace MeshTools.Dismemberment.Editor
             int bestId = int.MaxValue;
             foreach (var pair in m_bonePoints)
             {
-                if (pair.Key == null || pair.Value.toggle == BranchToggle.None) continue;
+                if (pair.Key == null) continue;
                 var point = HandleUtility.WorldToGUIPointWithDepth(pair.Key.position + offset);
                 float distance = ((Vector2)point - mouse).sqrMagnitude;
                 if (point.z <= 0f || distance > hitRadiusSquared) continue;
-                // 자른 뒤 같은 위치에 자식의 복원 점이 나타나도 같은 점을 다시 클릭해 되돌릴 수 있다.
+                // 본이 겹쳐도 같은 점을 다시 클릭하면 방금 바꾼 가지를 전환한다.
                 if (pair.Key == m_lastClickedBone && (mouse - m_lastBoneClickPosition).sqrMagnitude <= 1f) return pair.Key;
                 if (distance > bestDistance) continue;
                 int id = pair.Value.source.GetInstanceID();

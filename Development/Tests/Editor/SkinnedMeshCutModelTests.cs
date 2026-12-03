@@ -592,7 +592,7 @@ namespace MeshTools.Dismemberment.Editor.Tests
                 Assert.That(Click(0, true), Is.False);
                 Assert.That(Settings.BoneExclusions(true), Is.Empty);
                 Assert.That(Click(0, false), Is.True);
-                Assert.That(Settings.BoneExclusions(true), Is.EquivalentTo(new[] { "Rig/Bone/Tip" }));
+                Assert.That(Settings.BoneExclusions(true), Is.EquivalentTo(new[] { "Rig/Bone" }));
                 Assert.That(Click(0, false), Is.True);
                 Assert.That(Settings.BoneExclusions(true), Is.Empty);
                 Assert.That(Settings.BoneExclusions(false), Is.Empty);
@@ -636,6 +636,55 @@ namespace MeshTools.Dismemberment.Editor.Tests
                     .Invoke(window, new object[] { plan.ToggleBranch(target) });
                 plan = window.PreviewBonePlan(true);
             }
+        }
+
+        [Test]
+        public void BranchPreviewAndOutputExcludeTheSelectedBoneAndAllDescendants()
+        {
+            Settings.ExportBoneMap = true;
+            var branch = Child(bone, "Accessory");
+            var leaf = Child(branch, "Tip");
+            var sibling = Child(bone, "Sibling");
+            var plan = window.PreviewBonePlan(true);
+            var points = plan.GetBranchInclusion();
+            Assert.That(points[branch] && points[leaf] && points[sibling], Is.True);
+            Assert.That(points.ContainsKey(model.transform), Is.False);
+            Settings.ExcludedPartBoneBranches = plan.SetBranchIncluded(branch, false)
+                .Select(t => AnimationUtility.CalculateTransformPath(t, model.transform)).ToArray();
+            Assert.That(Settings.ExcludedPartBoneBranches, Is.EqualTo(new[] { "Rig/Bone/Accessory" }));
+            plan = window.PreviewBonePlan(true);
+            points = plan.GetBranchInclusion();
+            Assert.That(points[branch] || points[leaf], Is.False);
+            Assert.That(points[sibling], Is.True);
+            Assert.That(plan.Entries.ContainsKey(branch) || plan.Entries.ContainsKey(leaf), Is.False);
+            var prefab = window.GeneratePartAssets().OfType<GameObject>().Single();
+            Assert.That(prefab.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Accessory" || t.name == "Tip"), Is.False);
+            Assert.That(prefab.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Sibling"), Is.True);
+            Assert.That(window.PreviewBonePlan(false).GetBranchInclusion()[branch], Is.True);
+            Assert.That(plan.SetBranchIncluded(branch, true), Is.Empty);
+        }
+
+        [Test]
+        public void RestoringAnExcludedLeafKeepsSiblingSubtreesExcluded()
+        {
+            Settings.ExportBoneMap = true;
+            var branch = Child(bone, "Accessory");
+            var tip = Child(branch, "Tip");
+            var otherTip = Child(branch, "OtherTip");
+            var sibling = Child(bone, "Sibling");
+            Settings.ExcludedPartBoneBranches = new[] { "Rig/Bone", "Rig/Bone/Accessory" };
+            var plan = window.PreviewBonePlan(true);
+            Assert.That(plan.GetBranchInclusion()[bone], Is.False);
+            Assert.That(plan.Entries[bone], Is.EqualTo(SkinnedMeshCutBonePlan.Reason.SkinWeight));
+            var restored = plan.SetBranchIncluded(tip, true);
+            Assert.That(restored, Is.EquivalentTo(new[] { otherTip, sibling }));
+            Settings.ExcludedPartBoneBranches = restored.Select(t => AnimationUtility.CalculateTransformPath(t, model.transform)).ToArray();
+            plan = window.PreviewBonePlan(true);
+            var points = plan.GetBranchInclusion();
+            Assert.That(points[tip] && points[branch] && points[bone], Is.True);
+            Assert.That(points[sibling] || points[otherTip], Is.False);
+            Assert.That(plan.SetBranchIncluded(tip, false), Is.EquivalentTo(new[] { tip, sibling, otherTip }));
+            Assert.Throws<ArgumentException>(() => plan.SetBranchIncluded(model.transform, false));
         }
 
         [Test]
