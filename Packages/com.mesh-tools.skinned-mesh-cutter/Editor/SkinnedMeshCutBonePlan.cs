@@ -10,6 +10,7 @@ namespace MeshTools.Dismemberment.Editor
     public sealed class SkinnedMeshCutBonePlan
     {
         public enum Reason { Ancestor, RetainedBranch, Renderer, RootBone, SkinWeight }
+        public enum BranchToggle { None, Exclude, Include }
 
         private readonly Transform model;
         private readonly HashSet<Transform> excluded = new HashSet<Transform>();
@@ -20,6 +21,27 @@ namespace MeshTools.Dismemberment.Editor
 
         public IReadOnlyDictionary<Transform, Reason> Entries => entries;
         public IEnumerable<Transform> ExcludedBranches => excluded;
+
+        /// <summary>이미 일부만 제외된 경우에는 남은 자식도 제외하고, 전부 제외된 경우에 다시 포함한다.</summary>
+        public BranchToggle GetBranchToggle(Transform bone)
+        {
+            if (bone == null || !bone.IsChildOf(model)) return BranchToggle.None;
+            for (var parent = bone.parent; parent != null; parent = parent.parent)
+                if (excluded.Contains(parent)) return BranchToggle.None;
+            if (excluded.Contains(bone)) return BranchToggle.Include;
+            if (bone.childCount == 0) return BranchToggle.None;
+            foreach (Transform child in bone)
+                if (!excluded.Contains(child)) return BranchToggle.Exclude;
+            return BranchToggle.Include;
+        }
+
+        public Transform[] ToggleBranch(Transform bone)
+        {
+            var edit = GetBranchToggle(bone);
+            if (edit == BranchToggle.None) throw new InvalidOperationException("전환할 자식 가지가 없습니다.");
+            if (excluded.Contains(bone)) return excluded.Where(root => root != bone).ToArray();
+            return EditChildBranches(bone, edit == BranchToggle.Include);
+        }
 
         /// <summary>선택한 본 밑의 보조 가지 정책만 바꾼 새 제외 목록을 만든다.</summary>
         public Transform[] EditChildBranches(Transform parent, bool include)

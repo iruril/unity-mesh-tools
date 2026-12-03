@@ -6,17 +6,21 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Reason = MeshTools.Dismemberment.Editor.SkinnedMeshCutBonePlan.Reason;
+using BranchToggle = MeshTools.Dismemberment.Editor.SkinnedMeshCutBonePlan.BranchToggle;
 
 namespace MeshTools.Dismemberment.Editor
 {
     public partial class SkinnedMeshCutterWindowBase
     {
         private readonly Dictionary<Transform, Reason> m_sceneBones = new Dictionary<Transform, Reason>();
-        private readonly Dictionary<Transform, Transform> m_boneSources = new Dictionary<Transform, Transform>();
+        private readonly Dictionary<Transform, (Transform source, BranchToggle toggle)> m_bonePoints
+            = new Dictionary<Transform, (Transform, BranchToggle)>();
         private SkinnedMeshCutBonePlan m_sceneBonePlan;
         private bool m_sceneBonesDirty;
         private string m_sceneBoneStatus;
         private Vector3 m_boneSeparationNormal;
+        private Transform m_lastClickedBone;
+        private Vector2 m_lastBoneClickPosition;
 
         protected bool SceneBonePreviewVisible { get; private set; }
 
@@ -50,9 +54,10 @@ namespace MeshTools.Dismemberment.Editor
             SceneView.duringSceneGui -= DrawSceneBones;
             SceneBonePreviewVisible = false;
             m_sceneBones.Clear();
-            m_boneSources.Clear();
+            m_bonePoints.Clear();
             m_sceneBonePlan = null;
             m_sceneBoneStatus = null;
+            m_lastClickedBone = null;
             Repaint();
             SceneView.RepaintAll();
         }
@@ -68,8 +73,13 @@ namespace MeshTools.Dismemberment.Editor
             }
             if (!m_sceneBonesDirty || GUIUtility.hotControl != 0 || EditorApplication.isCompiling
                 || EditorApplication.isUpdating || EditorApplication.timeSinceStartup - m_previewRequestedAt < 0.25d) return;
+            RefreshSceneBones();
+        }
+
+        private void RefreshSceneBones()
+        {
             m_sceneBones.Clear();
-            m_boneSources.Clear();
+            m_bonePoints.Clear();
             m_sceneBonePlan = null;
             try
             {
@@ -84,7 +94,7 @@ namespace MeshTools.Dismemberment.Editor
                         clone = m_previewStage.IncludePath(source);
                         addedPath = true;
                     }
-                    m_boneSources.Add(clone, source);
+                    m_bonePoints.Add(clone, (source, plan.GetBranchToggle(source)));
                     if (plan.Entries.TryGetValue(source, out var reason)) m_sceneBones.Add(clone, reason);
                 }
                 if (addedPath) m_previewStage.SamplePose(m_poseClip, m_poseTime);
@@ -95,7 +105,7 @@ namespace MeshTools.Dismemberment.Editor
             catch (Exception error)
             {
                 m_sceneBones.Clear();
-                m_boneSources.Clear();
+                m_bonePoints.Clear();
                 m_sceneBoneStatus = error.Message;
             }
             m_sceneBonesDirty = false;
@@ -122,22 +132,31 @@ namespace MeshTools.Dismemberment.Editor
             if (Event.current.type == EventType.MouseMove) view.Repaint();
             var offset = m_showResult && !m_maskBrushEnabled && string.IsNullOrEmpty(m_previewError)
                 ? m_boneSeparationNormal * (m_previewSeparation * SceneBonePreviewSide) : Vector3.zero;
-            HandleBoneClick(offset);
+            var ev = Event.current;
+            int control = GUIUtility.GetControlID(FocusType.Passive);
+            if (ev.type != EventType.Layout && ev.type != EventType.MouseDown && ev.type != EventType.Repaint) return;
+            Transform hovered = m_sceneBonesDirty ? null : PickSceneBone(offset, ev.mousePosition);
+            if (HandleBoneClick(ev.GetTypeForControl(control), ev, control, hovered)) ev.Use();
             if (Event.current.type != EventType.Repaint) return;
             var depthTest = Handles.zTest;
-            Transform hovered = null;
-            float nearest = 100f;
+            Transform readOnlyPoint = null;
+            float readOnlyDistance = 64f;
             try
             {
                 Handles.zTest = CompareFunction.Always;
                 if (!m_sceneBonesDirty)
-                    foreach (var pair in m_boneSources)
+                    foreach (var pair in m_bonePoints)
                     {
                         var bone = pair.Key;
                         if (bone == null) continue;
                         var position = bone.position + offset;
                         var point = HandleUtility.WorldToGUIPointWithDepth(position);
                         if (point.z <= 0f) continue;
+                        if (hovered == null)
+                        {
+                            float distance = ((Vector2)point - ev.mousePosition).sqrMagnitude;
+                            if (distance < readOnlyDistance) { readOnlyDistance = distance; readOnlyPoint = bone; }
+                        }
                         bool retained = m_sceneBones.TryGetValue(bone, out var reason);
                         using (new Handles.DrawingScope(retained ? BoneColors[(int)reason] : ExclusionColor))
                         {
@@ -145,12 +164,13 @@ namespace MeshTools.Dismemberment.Editor
                                 Handles.DrawAAPolyLine(2f, bone.parent.position + offset, position);
                             float radius = HandleUtility.GetHandleSize(position) * 0.055f;
                             if (retained) Handles.DrawSolidDisc(position, view.camera.transform.forward, radius);
-                            if (m_sceneBonePlan.ExcludedBranches.Contains(pair.Value))
+                            if (pair.Value.toggle == BranchToggle.Include || m_sceneBonePlan.ExcludedBranches.Contains(pair.Value.source))
                                 using (new Handles.DrawingScope(ExclusionColor))
                                     Handles.DrawWireDisc(position, view.camera.transform.forward, radius * 1.7f);
+                            if (bone == hovered)
+                                using (new Handles.DrawingScope(Color.white))
+                                    Handles.DrawWireDisc(position, view.camera.transform.forward, radius * 2.2f);
                         }
-                        float distance = ((Vector2)point - Event.current.mousePosition).sqrMagnitude;
-                        if (distance < nearest) { nearest = distance; hovered = bone; }
                     }
             }
             finally { Handles.zTest = depthTest; }
@@ -159,8 +179,10 @@ namespace MeshTools.Dismemberment.Editor
             try
             {
                 string detail = m_sceneBonesDirty ? "계산 중…" : m_sceneBoneStatus;
-                if (hovered != null) detail = hovered.name + " · " +
-                    (m_sceneBones.TryGetValue(hovered, out var reason) ? BoneRoles[(int)reason] : "제외 가지");
+                if (hovered != null) detail = hovered.name +
+                    (m_bonePoints[hovered].toggle == BranchToggle.Include ? " · 클릭하면 포함" : " · 클릭하면 자식 가지 자르기");
+                else if (readOnlyPoint != null) detail = readOnlyPoint.name + " · " +
+                    (m_sceneBones.TryGetValue(readOnlyPoint, out var reason) ? BoneRoles[(int)reason] : "제외 가지");
                 const float width = 168f;
                 GUI.Box(new Rect(12f, 12f, width, 156f), GUIContent.none, EditorStyles.helpBox);
                 GUI.Label(new Rect(20f, 15f, width - 12f, 20f), "영향 본", EditorStyles.boldLabel);
@@ -172,7 +194,7 @@ namespace MeshTools.Dismemberment.Editor
                 }
                 EditorGUI.DrawRect(new Rect(22f, 126f, 9f, 9f), ExclusionColor);
                 GUI.Label(new Rect(37f, 122f, width - 25f, 18f), "제외 가지");
-                GUI.Label(new Rect(20f, 143f, width - 12f, 18f), "본 점 클릭 · 자식 가지 편집", EditorStyles.miniLabel);
+                GUI.Label(new Rect(20f, 143f, width - 12f, 18f), "클릭으로 자르기 / 다시 포함", EditorStyles.miniLabel);
                 if (detail != null)
                 {
                     var content = new GUIContent(detail);
@@ -184,51 +206,48 @@ namespace MeshTools.Dismemberment.Editor
             finally { Handles.EndGUI(); }
         }
 
-        private void HandleBoneClick(Vector3 offset)
+        private bool HandleBoneClick(EventType controlEvent, Event ev, int control, Transform hovered)
         {
-            var ev = Event.current;
-            int id = GUIUtility.GetControlID(FocusType.Passive);
-            if (m_sceneBonesDirty || m_sceneBonePlan == null || ev.alt || m_maskBrushEnabled
-                || Tools.current == Tool.View || GUIUtility.hotControl != 0) return;
-            if (ev.type != EventType.Layout && (ev.type != EventType.MouseDown || ev.button != 0
-                || HandleUtility.nearestControl != id)) return;
-            var hits = new List<Transform>();
-            foreach (var pair in m_boneSources)
+            if (hovered == null || ev.alt || m_maskBrushEnabled || Tools.current == Tool.View || GUIUtility.hotControl != 0) return false;
+            if (controlEvent == EventType.Layout) HandleUtility.AddControl(control, 0f);
+            if (controlEvent != EventType.MouseDown || ev.button != 0 || HandleUtility.nearestControl != control) return false;
+            try
             {
-                if (pair.Key == null) continue;
-                var p = HandleUtility.WorldToGUIPointWithDepth(pair.Key.position + offset);
-                if (p.z > 0 && ((Vector2)p - ev.mousePosition).sqrMagnitude <= 64f)
-                    hits.Add(pair.Value);
+                StoreSceneBoneExclusions(m_sceneBonePlan.ToggleBranch(m_bonePoints[hovered].source));
+                m_lastClickedBone = hovered;
+                m_lastBoneClickPosition = ev.mousePosition;
+                MarkPreviewDirty();
+                RefreshSceneBones();
             }
-            if (hits.Count == 0) return;
-            if (ev.type == EventType.Layout) { HandleUtility.AddControl(id, 0f); return; }
-            var plan = m_sceneBonePlan;
-            var menu = new GenericMenu();
-            foreach (var bone in hits)
+            catch (Exception error) { ShowNotification(new GUIContent(error.Message)); }
+            Repaint();
+            return true;
+        }
+
+        private Transform PickSceneBone(Vector3 offset, Vector2 mouse)
+        {
+            Transform nearest = null;
+            const float hitRadiusSquared = 64f;
+            float bestDistance = hitRadiusSquared;
+            float bestDepth = float.PositiveInfinity;
+            int bestId = int.MaxValue;
+            foreach (var pair in m_bonePoints)
             {
-                string prefix = hits.Count == 1 ? "" : AnimationUtility.CalculateTransformPath(bone, null).Replace("/", " › ") + "/";
-                if (hits.Count == 1) menu.AddDisabledItem(new GUIContent(bone.name));
-                bool blocked = plan.ExcludedBranches.Any(root => bone.IsChildOf(root));
-                if (plan.ExcludedBranches.Contains(bone))
-                    Add("이 제외 가지 복원", true, () => plan.ExcludedBranches.Where(t => t != bone).ToArray());
-                bool children = bone.childCount > 0 && !blocked;
-                Add("자식 가지 포함", children, () => plan.EditChildBranches(bone, true));
-                Add("자식 가지 스트립", children, () => plan.EditChildBranches(bone, false));
-                void Add(string label, bool enabled, Func<Transform[]> edit)
-                {
-                    var item = new GUIContent(prefix + label);
-                    if (!enabled) { menu.AddDisabledItem(item); return; }
-                    menu.AddItem(item, false, () =>
-                    {
-                        if (m_sceneBonesDirty || m_sceneBonePlan != plan) return;
-                        try { StoreSceneBoneExclusions(edit()); MarkPreviewDirty(); }
-                        catch (Exception error) { ShowNotification(new GUIContent(error.Message)); }
-                        Repaint();
-                    });
-                }
+                if (pair.Key == null || pair.Value.toggle == BranchToggle.None) continue;
+                var point = HandleUtility.WorldToGUIPointWithDepth(pair.Key.position + offset);
+                float distance = ((Vector2)point - mouse).sqrMagnitude;
+                if (point.z <= 0f || distance > hitRadiusSquared) continue;
+                // 자른 뒤 같은 위치에 자식의 복원 점이 나타나도 같은 점을 다시 클릭해 되돌릴 수 있다.
+                if (pair.Key == m_lastClickedBone && (mouse - m_lastBoneClickPosition).sqrMagnitude <= 1f) return pair.Key;
+                if (distance > bestDistance) continue;
+                int id = pair.Value.source.GetInstanceID();
+                if (distance == bestDistance && (point.z > bestDepth || (point.z == bestDepth && id >= bestId))) continue;
+                nearest = pair.Key;
+                bestDistance = distance;
+                bestDepth = point.z;
+                bestId = id;
             }
-            menu.ShowAsContext();
-            ev.Use();
+            return nearest;
         }
     }
 }

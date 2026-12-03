@@ -564,6 +564,81 @@ namespace MeshTools.Dismemberment.Editor.Tests
         }
 
         [Test]
+        public void ConsecutiveLeftClicksOnPreviewPointUpdateThePresetImmediately()
+        {
+            Child(bone, "Tip");
+            Settings.ExportBoneMap = true;
+            var type = typeof(SkinnedMeshCutterWindowBase);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var previousTool = Tools.current;
+            var previousControl = HandleUtility.nearestControl;
+            try
+            {
+                type.GetMethod("OpenPosePreview", flags).Invoke(window, null);
+                type.GetMethod("RefreshSceneBones", flags).Invoke(window, null);
+                var stage = (SkinnedMeshCutPreviewStage)Field("m_previewStage").GetValue(window);
+                var point = stage.Map(bone);
+                Assert.That(point, Is.Not.Null);
+                const int control = 16519;
+                Tools.current = Tool.Move;
+                HandleUtility.nearestControl = control;
+                var click = type.GetMethod("HandleBoneClick", flags);
+                bool Click(int button, bool alt)
+                {
+                    var ev = new Event { type = EventType.MouseDown, button = button, alt = alt };
+                    return (bool)click.Invoke(window, new object[] { EventType.MouseDown, ev, control, point });
+                }
+                Assert.That(Click(1, false), Is.False);
+                Assert.That(Click(0, true), Is.False);
+                Assert.That(Settings.BoneExclusions(true), Is.Empty);
+                Assert.That(Click(0, false), Is.True);
+                Assert.That(Settings.BoneExclusions(true), Is.EquivalentTo(new[] { "Rig/Bone/Tip" }));
+                Assert.That(Click(0, false), Is.True);
+                Assert.That(Settings.BoneExclusions(true), Is.Empty);
+                Assert.That(Settings.BoneExclusions(false), Is.Empty);
+            }
+            finally
+            {
+                Tools.current = previousTool;
+                HandleUtility.nearestControl = previousControl;
+            }
+        }
+
+        [Test]
+        public void ClickingTheSameBoneTogglesChildrenWithoutChangingOtherBranches()
+        {
+            var first = Child(bone, "First");
+            var tip = Child(first, "Tip");
+            var second = Child(bone, "Second");
+            var outside = Child(bone.parent, "Outside");
+            foreach (var skin in skins) skin.rootBone = bone.parent;
+            Settings.ExportBoneMap = true;
+            Settings.ExcludedPartBoneBranches = new[] { "Rig/Outside", "Rig/Bone/First" };
+            var plan = window.PreviewBonePlan(true);
+            Assert.That(plan.GetBranchToggle(second), Is.EqualTo(SkinnedMeshCutBonePlan.BranchToggle.None));
+            Click(bone, SkinnedMeshCutBonePlan.BranchToggle.Exclude);
+            Assert.That(plan.ExcludedBranches, Is.EquivalentTo(new[] { first, second, outside }));
+            Assert.That(plan.GetBranchToggle(tip), Is.EqualTo(SkinnedMeshCutBonePlan.BranchToggle.None));
+            Assert.That(plan.Entries[bone], Is.EqualTo(SkinnedMeshCutBonePlan.Reason.SkinWeight));
+            Click(bone, SkinnedMeshCutBonePlan.BranchToggle.Include);
+            Assert.That(plan.ExcludedBranches, Is.EquivalentTo(new[] { outside }));
+            Assert.That(plan.Entries.ContainsKey(tip), Is.True);
+            Click(bone, SkinnedMeshCutBonePlan.BranchToggle.Exclude);
+            Click(first, SkinnedMeshCutBonePlan.BranchToggle.Include);
+            Assert.That(plan.ExcludedBranches, Is.EquivalentTo(new[] { second, outside }));
+            Assert.That(window.PreviewBonePlan(false).Entries.ContainsKey(second), Is.True);
+
+            void Click(Transform target, SkinnedMeshCutBonePlan.BranchToggle expected)
+            {
+                Assert.That(plan.GetBranchToggle(target), Is.EqualTo(expected));
+                typeof(SkinnedMeshModelCutterWindow)
+                    .GetMethod("StoreSceneBoneExclusions", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Invoke(window, new object[] { plan.ToggleBranch(target) });
+                plan = window.PreviewBonePlan(true);
+            }
+        }
+
+        [Test]
         public void ExcludingWeightedBranchKeepsSkinAndAncestorsOnlyOnRequestedSide()
         {
             var tip = Child(bone, "Tip");
