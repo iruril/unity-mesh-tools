@@ -8,6 +8,43 @@ namespace MeshTools.Dismemberment.Editor
     /// <summary>저장 메시의 좌표계를 변환하고 실제 가중치가 있는 본 인덱스만 보존합니다.</summary>
     public static class SkinnedMeshCutExportMesh
     {
+        /// <summary>빈 서브메시를 제거하고 인접한 같은 재질의 연속 인덱스 범위를 묶습니다. 출력 메시에서만 사용합니다.</summary>
+        public static Material[] CompactMaterialSlots(Mesh output, IReadOnlyList<Material> materials)
+        {
+            if (output == null || materials == null || materials.Count != output.subMeshCount)
+                throw new ArgumentException("출력 메시의 서브메시와 재질 개수가 일치해야 합니다.");
+            var kept = new List<UnityEngine.Rendering.SubMeshDescriptor>(materials.Count);
+            var used = new List<Material>(materials.Count);
+            for (int i = 0; i < materials.Count; i++)
+            {
+                var next = output.GetSubMesh(i);
+                if (next.indexCount == 0) continue;
+                int last = kept.Count - 1;
+                if (last >= 0 && used[last] == materials[i])
+                {
+                    var current = kept[last];
+                    if (current.baseVertex == next.baseVertex && current.topology == MeshTopology.Triangles
+                        && current.topology == next.topology && current.indexStart + current.indexCount == next.indexStart)
+                    {
+                        current.indexCount += next.indexCount;
+                        var bounds = current.bounds;
+                        bounds.Encapsulate(next.bounds);
+                        current.bounds = bounds;
+                        int end = Math.Max(current.firstVertex + current.vertexCount, next.firstVertex + next.vertexCount);
+                        current.firstVertex = Math.Min(current.firstVertex, next.firstVertex);
+                        current.vertexCount = end - current.firstVertex;
+                        kept[last] = current;
+                        continue;
+                    }
+                }
+                kept.Add(next);
+                used.Add(materials[i]);
+            }
+            if (kept.Count != output.subMeshCount)
+                output.SetSubMeshes(kept.ToArray(), UnityEngine.Rendering.MeshUpdateFlags.DontRecalculateBounds);
+            return used.ToArray();
+        }
+
         /// <summary>출력 피벗 좌표로 메시를 변환하고 사용 중인 본만 남깁니다.</summary>
         public static Mesh Create(Mesh source, Matrix4x4 toOutput, out int[] sourceBoneIndices)
         {

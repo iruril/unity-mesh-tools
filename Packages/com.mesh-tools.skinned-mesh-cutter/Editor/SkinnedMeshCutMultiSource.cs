@@ -12,6 +12,16 @@ namespace MeshTools.Dismemberment.Editor
         public static SkinnedMeshCutEngine.Result Cut(SkinnedMeshCutEngine.Settings sharedSettings,
             SkinnedMeshRenderer reference, SkinnedMeshRenderer source, SkinnedMeshCutMaskMode[] triangleMask = null)
         {
+            return CutCore(sharedSettings, reference, source, triangleMask, false);
+        }
+
+        internal static SkinnedMeshCutEngine.Result CutTracked(SkinnedMeshCutEngine.Settings settings,
+            SkinnedMeshRenderer reference, SkinnedMeshRenderer source, SkinnedMeshCutMaskMode[] mask)
+            => CutCore(settings, reference, source, mask, true);
+
+        private static SkinnedMeshCutEngine.Result CutCore(SkinnedMeshCutEngine.Settings sharedSettings,
+            SkinnedMeshRenderer reference, SkinnedMeshRenderer source, SkinnedMeshCutMaskMode[] triangleMask, bool track)
+        {
             if (sharedSettings == null) throw new ArgumentNullException(nameof(sharedSettings));
             if (reference == null) throw new ArgumentNullException(nameof(reference));
             if (source == null || source.sharedMesh == null || source.sharedMesh.vertexCount == 0)
@@ -53,10 +63,10 @@ namespace MeshTools.Dismemberment.Editor
             if (keepPart || keepRemainder) return WholeMesh(source.sharedMesh, keepPart);
             if (hasMask && !hasCut && (noTarget || !HasAutomaticCut(source, settings)))
             {
-                SkinnedMeshCutEngine.Result protectedSurface = ProtectedSurface(source, settings.TriangleMask, noTarget);
+                SkinnedMeshCutEngine.Result protectedSurface = ProtectedSurface(source, settings.TriangleMask, noTarget, track);
                 if (protectedSurface != null) return protectedSurface;
             }
-            if (hasMask) return engine.Cut();
+            if (hasMask) return engine.Cut(track);
             if (noTarget) return WholeMesh(source.sharedMesh, false);
 
             Vector3[] positions = GetSkinnedPositions(source);
@@ -89,7 +99,7 @@ namespace MeshTools.Dismemberment.Editor
                 maxY < -settings.Size.y * 0.5f - settings.Tolerance)
                 return WholeMesh(source.sharedMesh, false);
 
-            return engine.Cut();
+            return engine.Cut(track);
         }
 
         private static bool HasAutomaticCut(SkinnedMeshRenderer source, SkinnedMeshCutEngine.Settings settings)
@@ -140,7 +150,7 @@ namespace MeshTools.Dismemberment.Editor
         }
 
         private static SkinnedMeshCutEngine.Result ProtectedSurface(SkinnedMeshRenderer source,
-            SkinnedMeshCutMaskMode[] mask, bool noTarget)
+            SkinnedMeshCutMaskMode[] mask, bool noTarget, bool track)
         {
             var partTriangles = new bool[mask.Length];
             bool hasPart = false, hasRemainder = false;
@@ -180,8 +190,16 @@ namespace MeshTools.Dismemberment.Editor
             {
                 part = ExtractProtectedSurface(source.sharedMesh, partTriangles, true);
                 remainder = ExtractProtectedSurface(source.sharedMesh, partTriangles, false);
-                return new SkinnedMeshCutEngine.Result(part, remainder, Array.Empty<Vector3>(), 0,
+                var result = new SkinnedMeshCutEngine.Result(part, remainder, Array.Empty<Vector3>(), 0,
                     Array.Empty<Vector3>(), 0f, null);
+                if (track)
+                {
+                    var origins = new List<int>();
+                    for (int i = 0; i < partTriangles.Length; i++)
+                        if (!partTriangles[i]) origins.Add(i);
+                    result.RemainderOrigins = origins.ToArray();
+                }
+                return result;
             }
             catch
             {

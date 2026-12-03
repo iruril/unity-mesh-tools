@@ -52,7 +52,9 @@ namespace MeshTools.Dismemberment.Editor
         }
 
         /// <summary>선택한 표면을 분리하고 닫힌 경계에만 캡과 UV를 생성합니다.</summary>
-        public Result Cut()
+        public Result Cut() => Cut(false);
+
+        internal Result Cut(bool trackRemainder)
         {
             FindIntersections();
             RepairOpenBoundaries();
@@ -61,13 +63,13 @@ namespace MeshTools.Dismemberment.Editor
             bool[] detached = ClassifyOutputPolygons(polygons);
             CompletePartContours();
             MeshBuilder part = new MeshBuilder(this);
-            MeshBuilder remainder = new MeshBuilder(this);
+            MeshBuilder remainder = new MeshBuilder(this, trackRemainder);
 
             for (int i = 0; i < polygons.Count; i++)
             {
                 Polygon polygon = polygons[i];
                 MeshBuilder builder = detached[i] ? part : remainder;
-                builder.AddPolygon(polygon.Vertices, polygon.Submesh);
+                builder.AddPolygon(polygon.Vertices, polygon.Submesh, polygon.Triangle);
             }
 
             if (m_settings.GenerateCap)
@@ -127,7 +129,7 @@ namespace MeshTools.Dismemberment.Editor
                     m_closedLoops.Count,
                     m_repairedBoundary.ToArray(),
                     m_maximumRepairedGap,
-                    capUvs);
+                    capUvs) { RemainderOrigins = remainder.Origins() };
             }
             catch
             {

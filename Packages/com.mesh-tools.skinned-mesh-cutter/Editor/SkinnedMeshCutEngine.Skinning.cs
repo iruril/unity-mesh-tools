@@ -258,19 +258,30 @@ namespace MeshTools.Dismemberment.Editor
             private readonly List<Vertex> m_output = new List<Vertex>();
             private readonly Dictionary<Vertex, int> m_map = new Dictionary<Vertex, int>();
             private readonly List<int>[] m_indices;
+            private readonly List<int>[] m_origins;
+
+            public int[] Origins()
+            {
+                if (m_origins == null) return null;
+                var all = new List<int>();
+                foreach (var submesh in m_origins) all.AddRange(submesh);
+                return all.ToArray();
+            }
 
             /// <summary>원본 서브메시와 실제 캡에 필요한 출력 버퍼를 준비합니다.</summary>
-            public MeshBuilder(SkinnedMeshCutEngine engine)
+            public MeshBuilder(SkinnedMeshCutEngine engine, bool track = false)
             {
                 m_engine = engine;
                 // 열린 경계만 잘랐다면 빈 캡 서브메시와 UV 그룹을 만들지 않는다.
                 bool hasCaps = engine.m_settings.GenerateCap && engine.m_closedLoops.Count > 0;
                 int count = engine.m_source.sharedMesh.subMeshCount + (hasCaps ? 1 : 0);
                 m_indices = new List<int>[count];
+                if (track) m_origins = new List<int>[count];
 
                 for (int i = 0; i < count; i++)
                 {
                     m_indices[i] = new List<int>();
+                    if (track) m_origins[i] = new List<int>();
                 }
             }
 
@@ -288,21 +299,22 @@ namespace MeshTools.Dismemberment.Editor
             }
 
             /// <summary>지정한 서브메시에 삼각형 인덱스를 추가합니다.</summary>
-            public void AddTriangle(int a, int b, int c, int submesh)
+            public void AddTriangle(int a, int b, int c, int submesh, int origin = -1)
             {
                 m_indices[submesh].Add(a);
                 m_indices[submesh].Add(b);
                 m_indices[submesh].Add(c);
+                m_origins?[submesh].Add(origin);
             }
 
             /// <summary>클리핑한 볼록 다각형을 삼각형 부채꼴로 출력합니다.</summary>
-            public void AddPolygon(List<Vertex> polygon, int submesh)
+            public void AddPolygon(List<Vertex> polygon, int submesh, int origin)
             {
                 int first = Add(polygon[0]);
 
                 for (int i = 1; i < polygon.Count - 1; i++)
                 {
-                    AddTriangle(first, Add(polygon[i]), Add(polygon[i + 1]), submesh);
+                    AddTriangle(first, Add(polygon[i]), Add(polygon[i + 1]), submesh, origin);
                 }
             }
 

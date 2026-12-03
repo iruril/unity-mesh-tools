@@ -7,7 +7,7 @@ Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, �
 Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.3.4
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.4.0
 ```
 
 | Unity 버전 | ProBuilder 버전 |
@@ -95,3 +95,9 @@ map.CopyPoseFrom(actorModel);  // 분리 직전 한 번 호출해 자체 골격�
 ## 라이선스
 
 MIT License로 제공합니다. 전문은 저장소의 `LICENSE`와 패키지의 `LICENSE.md`에 있습니다. 의존 패키지에는 각 패키지의 라이선스가 적용됩니다.
+
+### 연속 절단 API
+
+같은 원본 스킨을 여러 부위로 나눌 때는 렌더러마다 `SkinnedMeshCutSequence`를 하나 생성하고, 각 프리셋의 원본 삼각형 마스크로 `Cut`을 호출합니다. 매 단계의 PART를 저장한 뒤 마지막 `Remainder`를 몸통으로 저장하세요. 결과와 시퀀스는 `using`으로 해제합니다. 다음 단계에서 사용할 평면과 참조 본은 해당 프리셋의 작성 자세에서 전달합니다.
+
+출력 메시의 빈 재질 슬롯을 제거하고 같은 재질의 연속 삼각형 범위를 합치려면 `SkinnedMeshCutExportMesh.CompactMaterialSlots`의 반환값을 출력 렌더러의 `sharedMaterials`로 지정하세요.

@@ -32,6 +32,8 @@ namespace MeshTools.Dismemberment.Editor
         {
             public Mesh Part { get; }
             public Mesh Remainder { get; }
+            internal int[] RemainderOrigins;
+            internal bool RemainderOwnedBySequence;
             public Vector3[] Boundary { get; }
             public int LoopCount { get; }
             public Vector3[] RepairedBoundary { get; }
@@ -66,7 +68,7 @@ namespace MeshTools.Dismemberment.Editor
                     UnityEngine.Object.DestroyImmediate(Part);
                 }
 
-                if (Remainder != null && !UnityEditor.AssetDatabase.Contains(Remainder))
+                if (!RemainderOwnedBySequence && Remainder != null && !UnityEditor.AssetDatabase.Contains(Remainder))
                 {
                     UnityEngine.Object.DestroyImmediate(Remainder);
                 }

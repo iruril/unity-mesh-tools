@@ -779,6 +779,86 @@ namespace MeshTools.Dismemberment.Editor.Tests
             return child;
         }
 
+        [Test]
+        public void SequenceKeepsOriginalMaskIndicesAcrossTwoCuts()
+        {
+            var skin = skins[0];
+            var settings = new SkinnedMeshCutEngine.Settings
+            {
+                Origin = skin.transform.TransformPoint(Vector3.forward * .22f),
+                Rotation = skin.transform.rotation,
+                Size = Vector2.one * 10
+            };
+            int count = skin.sharedMesh.triangles.Length / 3;
+            var mask = Enumerable.Repeat(SkinnedMeshCutMaskMode.Cut, count).ToArray();
+            using var sequence = new SkinnedMeshCutSequence(skin.sharedMesh);
+            using (var first = sequence.Cut(settings, skin, skin, mask))
+                Assert.That(first.Part != null && sequence.Remainder.subMeshCount == 2, Is.True);
+            settings.Origin = skin.transform.TransformPoint(Vector3.back * .22f);
+            settings.DetachPositive = false;
+            using (var second = sequence.Cut(settings, skin, skin, mask))
+                Assert.That(second.Part != null && sequence.Remainder.subMeshCount == 3, Is.True);
+            Assert.That(sequence.Remainder.GetIndexCount(1), Is.Positive);
+            Assert.That(sequence.Remainder.GetIndexCount(2), Is.Positive);
+            Assert.That(skin.sharedMesh.subMeshCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SequentialProtectedIslandsUseTheOriginalBrushNumbers()
+        {
+            var skin = skins[0];
+            var mesh = skin.sharedMesh;
+            var bindposes = mesh.bindposes;
+            mesh.Clear();
+            var vertices = new List<Vector3>();
+            for (int i = 0; i < 3; i++)
+            {
+                var start = Vector3.right * (3 * i);
+                vertices.Add(start);
+                vertices.Add(start + Vector3.right);
+                vertices.Add(start + Vector3.up);
+            }
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(Enumerable.Range(0, 9).ToArray(), 0);
+            mesh.RecalculateNormals();
+            mesh.bindposes = bindposes;
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1f }, 9).ToArray();
+            var settings = new SkinnedMeshCutEngine.Settings
+            {
+                Origin = skin.transform.TransformPoint(Vector3.forward * 10),
+                Rotation = skin.transform.rotation, Size = Vector2.one
+            };
+            var part = SkinnedMeshCutMaskMode.KeepPart;
+            var keep = SkinnedMeshCutMaskMode.KeepRemainder;
+            using var sequence = new SkinnedMeshCutSequence(mesh);
+            float FirstX(Mesh result) => result.vertices[result.GetTriangles(0)[0]].x;
+            using (var first = sequence.Cut(settings, skin, skin, new[] { part, keep, keep }))
+                Assert.That(FirstX(first.Part), Is.EqualTo(0));
+            using (var unchanged = sequence.Cut(settings, skin, skin, new[] { keep, keep, keep }))
+                Assert.That(unchanged.Part, Is.Null);
+            using (var last = sequence.Cut(settings, skin, skin, new[] { keep, keep, part }))
+                Assert.That(FirstX(last.Part), Is.EqualTo(6));
+            Assert.That(FirstX(sequence.Remainder), Is.EqualTo(3));
+            Assert.That(mesh.GetIndexCount(0), Is.EqualTo(9));
+        }
+
+        [Test]
+        public void CompactSlotsPreserveOrderedIndicesAndMaterialBoundaries()
+        {
+            var mesh = skins[0].sharedMesh;
+            mesh.subMeshCount = 4;
+            mesh.SetTriangles(new[] { 0, 1, 2 }, 0);
+            mesh.SetTriangles(Array.Empty<int>(), 1);
+            mesh.SetTriangles(new[] { 3, 4, 5 }, 2);
+            mesh.SetTriangles(new[] { 6, 7, 8 }, 3);
+            var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
+            owned.Add(material);
+            var materials = SkinnedMeshCutExportMesh.CompactMaterialSlots(mesh, new[] { material, null, material, null });
+            Assert.That(materials, Is.EqualTo(new[] { material, null }));
+            Assert.That(mesh.GetTriangles(0), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5 }));
+            Assert.That(mesh.GetTriangles(1), Is.EqualTo(new[] { 6, 7, 8 }));
+        }
+
         private SkinnedMeshRenderer CreateSkin(Transform parent, string name, float x)
         {
             var primitive = GameObject.CreatePrimitive(PrimitiveType.Cube);
