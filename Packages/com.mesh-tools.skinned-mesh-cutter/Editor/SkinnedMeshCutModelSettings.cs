@@ -11,6 +11,13 @@ namespace MeshTools.Dismemberment.Editor
         public RendererMask[] Masks = Array.Empty<RendererMask>();
         public string[] ExcludedColliders = Array.Empty<string>();
 
+        public bool ExportBoneMap;
+        public string[] ExcludedPartBoneBranches = Array.Empty<string>();
+        public string[] ExcludedRemainingBoneBranches = Array.Empty<string>();
+
+        public string[] BoneExclusions(bool part)
+            => (part ? ExcludedPartBoneBranches : ExcludedRemainingBoneBranches) ?? Array.Empty<string>();
+
         [Serializable]
         public sealed class RendererMask
         {
@@ -25,6 +32,9 @@ namespace MeshTools.Dismemberment.Editor
             return new SkinnedMeshCutModelSettings
             {
                 AllRenderers = AllRenderers,
+                ExportBoneMap = ExportBoneMap,
+                ExcludedPartBoneBranches = (string[])BoneExclusions(true).Clone(),
+                ExcludedRemainingBoneBranches = (string[])BoneExclusions(false).Clone(),
                 RendererPaths = (string[])RendererPaths.Clone(),
                 ExcludedColliders = (string[])ExcludedColliders.Clone(),
                 Masks = Array.ConvertAll(Masks, mask => new RendererMask

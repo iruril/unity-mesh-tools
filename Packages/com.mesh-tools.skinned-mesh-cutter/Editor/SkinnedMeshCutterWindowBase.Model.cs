@@ -80,6 +80,13 @@ namespace MeshTools.Dismemberment.Editor
             SkinnedMeshRenderer author, Mesh mesh, int[] boneIndices, Transform root, Matrix4x4 toOutput,
             Dictionary<Transform, Transform> map, Transform fallbackRootBone, Material cap)
         {
+            return CreateModelOutputRenderer(source, author, mesh, boneIndices, root, toOutput, map, fallbackRootBone, cap, true);
+        }
+
+        protected SkinnedMeshRenderer CreateModelOutputRenderer(SkinnedMeshRenderer source,
+            SkinnedMeshRenderer author, Mesh mesh, int[] boneIndices, Transform root, Matrix4x4 toOutput,
+            Dictionary<Transform, Transform> map, Transform fallbackRootBone, Material cap, bool keepAccessoryBones)
+        {
             Transform node = CloneTransformPath(author.transform, root, toOutput, map);
             var output = node.gameObject.AddComponent<SkinnedMeshRenderer>();
             EditorUtility.CopySerialized(author, output);
@@ -88,7 +95,7 @@ namespace MeshTools.Dismemberment.Editor
             output.rootBone = author.rootBone != null
                 ? CloneTransformPath(author.rootBone, root, toOutput, map) : fallbackRootBone;
             // 이 출력에 면이 남은 부속 스킨만 수동 설정용 본 계층을 보존한다.
-            if (SkinnedMeshCutModelUtility.GetAccessoryBoneRoot(source, m_source) != null)
+            if (keepAccessoryBones && SkinnedMeshCutModelUtility.GetAccessoryBoneRoot(source, m_source) != null)
                 foreach (Transform bone in author.rootBone.GetComponentsInChildren<Transform>(true))
                     CloneTransformPath(bone, root, toOutput, map);
             output.sharedMaterials = ModelOutputMaterials(source, mesh, cap);

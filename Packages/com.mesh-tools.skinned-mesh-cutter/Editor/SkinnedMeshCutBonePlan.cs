@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace MeshTools.Dismemberment.Editor
+{
+    /// <summary>한쪽 절단 결과의 스킨, 상위 경로, 선택한 보조 본을 모은다.</summary>
+    public sealed class SkinnedMeshCutBonePlan
+    {
+        public enum Reason { Ancestor, RetainedBranch, Renderer, RootBone, SkinWeight }
+
+        private readonly Transform model;
+        private readonly HashSet<Transform> excluded = new HashSet<Transform>();
+        private readonly HashSet<Transform> rigRoots = new HashSet<Transform>();
+        private readonly HashSet<Transform> includedRoots = new HashSet<Transform>();
+        private readonly HashSet<Transform> rendererNodes = new HashSet<Transform>();
+        private readonly Dictionary<Transform, Reason> entries = new Dictionary<Transform, Reason>();
+
+        public IReadOnlyDictionary<Transform, Reason> Entries => entries;
+
+        public SkinnedMeshCutBonePlan(Transform model, IEnumerable<SkinnedMeshRenderer> modelSkins,
+            IEnumerable<string> excludedBranches)
+        {
+            this.model = model != null ? model : throw new ArgumentNullException(nameof(model));
+            foreach (var skin in modelSkins)
+            {
+                if (skin.rootBone != null) rigRoots.Add(skin.rootBone);
+                rendererNodes.Add(skin.transform);
+            }
+            foreach (string path in excludedBranches ?? Array.Empty<string>())
+            {
+                var branch = string.IsNullOrEmpty(path) ? null : model.Find(path);
+                if (branch == null) throw new InvalidOperationException("제외할 본 가지를 찾지 못했습니다: " + path);
+                ValidatePath(branch);
+                excluded.Add(branch);
+            }
+        }
+
+        public void AddRenderer(SkinnedMeshRenderer source, int[] usedBoneIndices)
+        {
+            Require(source.transform, Reason.Renderer);
+            var bones = source.bones;
+            foreach (int index in usedBoneIndices) Require(bones[index], Reason.SkinWeight);
+            if (source.rootBone != null)
+            {
+                Require(source.rootBone, Reason.RootBone);
+                includedRoots.Add(source.rootBone);
+            }
+            else
+                foreach (int index in usedBoneIndices) includedRoots.Add(bones[index]);
+        }
+
+        public void IncludeRetainedBranches()
+        {
+            foreach (var root in includedRoots)
+            {
+                bool skip = false;
+                for (Transform t = root; t != null; t = t.parent)
+                {
+                    if (excluded.Contains(t)) { skip = true; break; }
+                    if (t == model) break;
+                }
+                if (!skip) Include(root);
+            }
+        }
+
+        private void Include(Transform bone)
+        {
+            if (excluded.Contains(bone) || (rigRoots.Contains(bone) && !includedRoots.Contains(bone))
+                || (rendererNodes.Contains(bone) && !entries.ContainsKey(bone))) return;
+            Require(bone, Reason.RetainedBranch);
+            foreach (Transform child in bone) Include(child);
+        }
+
+        private void ValidatePath(Transform bone)
+        {
+            for (var t = bone; t != model; t = t.parent)
+            {
+                if (t == null || t.parent == null) throw new InvalidOperationException("모델 외부의 본을 연결할 수 없습니다.");
+                if (t.name.Length == 0 || t.name.Contains("/"))
+                    throw new InvalidOperationException("본 경로에 사용할 수 없는 이름입니다: " + t.name);
+                foreach (Transform sibling in t.parent)
+                    if (sibling != t && sibling.name == t.name)
+                        throw new InvalidOperationException("같은 부모 아래 본 이름이 중복됩니다: " + t.name);
+            }
+        }
+
+        private void Require(Transform bone, Reason reason)
+        {
+            if (bone == null) throw new InvalidOperationException("스킨이 참조하는 본이 없습니다.");
+            if (entries.TryGetValue(bone, out var existing))
+            {
+                if (reason > existing) entries[bone] = reason;
+                return;
+            }
+            if (bone != model)
+            {
+                ValidatePath(bone);
+                Require(bone.parent, Reason.Ancestor);
+            }
+            entries.Add(bone, reason);
+        }
+
+        /// <summary>원본과 대응하는 출력 본 및 스킨 인덱스를 프리팹에 직렬화한다.</summary>
+        public SkinnedMeshCutBoneMap WriteTo(GameObject output, Func<Transform, Transform> outputBone,
+            IEnumerable<SkinnedMeshRenderer> outputSkins)
+        {
+            var ordered = entries.Keys.OrderBy(t => AnimationUtility.CalculateTransformPath(t, model), StringComparer.Ordinal).ToArray();
+            var bindings = new SkinnedMeshCutBoneMap.Bone[ordered.Length];
+            var indices = new Dictionary<Transform, int>();
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                var source = ordered[i];
+                var target = outputBone(source);
+                bindings[i] = new SkinnedMeshCutBoneMap.Bone
+                {
+                    Name = source.name, Target = target, Parent = i == 0 ? -1 : indices[target.parent]
+                };
+                indices.Add(target, i);
+            }
+            var skins = outputSkins.Select(skin => new SkinnedMeshCutBoneMap.Skin
+            {
+                Renderer = skin, Root = indices[skin.rootBone], Bones = skin.bones.Select(bone => indices[bone]).ToArray()
+            }).ToArray();
+            var map = output.AddComponent<SkinnedMeshCutBoneMap>();
+            map.Configure(bindings, skins);
+            return map;
+        }
+    }
+}

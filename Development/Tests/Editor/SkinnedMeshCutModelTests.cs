@@ -106,6 +106,7 @@ namespace MeshTools.Dismemberment.Editor.Tests
             var remainder = assets.OfType<GameObject>().Single(value => value.name == "Cut_REMAIN");
             foreach (var root in new[] { part, remainder })
             {
+                Assert.That(root.GetComponent<SkinnedMeshCutBoneMap>(), Is.Null);
                 Assert.That(root.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length, Is.EqualTo(2));
                 foreach (var source in skins)
                 {
@@ -458,6 +459,124 @@ namespace MeshTools.Dismemberment.Editor.Tests
             Refresh();
             Assert.That(Display(), Is.EquivalentTo(new[] { "Body MODEL", "Clothing MODEL" }));
             Assert.That(Targets(), Is.EqualTo(2));
+        }
+
+        [TestCase(0f)]
+        [TestCase(90f)]
+        [TestCase(37f)]
+        public void BothCutSidesBindAndDetachFromTheSameMovingBone(float angle)
+        {
+            Settings.ExportBoneMap = true;
+            Set("m_planeEuler", new Vector3(angle, 0, 0));
+            Set("m_generateCap", true);
+            var tip = Child(bone, "Tip");
+            var prefabs = window.GenerateAssets().OfType<GameObject>().ToArray();
+            Assert.That(prefabs.Length, Is.EqualTo(2));
+            model.transform.SetPositionAndRotation(new Vector3(3, -2, 7), Quaternion.Euler(13, 29, -8));
+            model.transform.localScale = Vector3.one * 1.5f;
+            var pieces = prefabs.Select(prefab =>
+            {
+                var instance = Object.Instantiate(prefab);
+                SceneManager.MoveGameObjectToScene(instance, scene);
+                return instance.GetComponent<SkinnedMeshCutBoneMap>();
+            }).ToArray();
+
+            foreach (var piece in pieces)
+            {
+                var output = piece.GetComponentsInChildren<SkinnedMeshRenderer>().First();
+                Assert.That(output.sharedMesh.subMeshCount, Is.GreaterThan(1));
+                piece.BindToSource(model.transform);
+                Assert.That(output.bones[0] == bone, Is.True);
+                Assert.That(output.rootBone == bone, Is.True);
+            }
+            bone.localRotation = Quaternion.Euler(11, 42, 22);
+            tip.localPosition = Vector3.up;
+            foreach (var piece in pieces)
+            {
+                var output = piece.GetComponentsInChildren<SkinnedMeshRenderer>().First();
+                var baked = new Mesh();
+                owned.Add(baked);
+                output.BakeMesh(baked);
+                Vector3 before = output.transform.TransformPoint(baked.vertices[0]);
+                piece.CopyPoseFrom(model.transform);
+                output.BakeMesh(baked);
+                Assert.That(Vector3.Distance(before, output.transform.TransformPoint(baked.vertices[0])), Is.LessThan(.001f));
+                Assert.That(output.bones[0] == bone, Is.False);
+                Assert.That(output.bones[0].IsChildOf(piece.transform), Is.True);
+                Assert.That(Vector3.Distance(output.bones[0].Find("Tip").position, tip.position), Is.LessThan(.001f));
+            }
+            var a = pieces[0].GetComponentInChildren<SkinnedMeshRenderer>().bones[0];
+            var b = pieces[1].GetComponentInChildren<SkinnedMeshRenderer>().bones[0];
+            var stopped = b.position;
+            a.position += Vector3.up;
+            bone.position += Vector3.right;
+            Assert.That(b.position, Is.EqualTo(stopped));
+        }
+
+        [Test]
+        public void ExcludingWeightedBranchKeepsSkinAndAncestorsOnlyOnRequestedSide()
+        {
+            var tip = Child(bone, "Tip");
+            Settings.ExportBoneMap = true;
+            Settings.ExcludedPartBoneBranches = new[] { "Rig" };
+            var preset = window.CapturePreset();
+            owned.Add(preset);
+            Settings.ExcludedPartBoneBranches[0] = "Other";
+            window.ApplyPreset(preset);
+            var partPlan = window.PreviewBonePlan(true);
+            Assert.That(partPlan.Entries[bone], Is.EqualTo(SkinnedMeshCutBonePlan.Reason.SkinWeight));
+            Assert.That(partPlan.Entries.ContainsKey(tip), Is.False);
+            Assert.That(window.PreviewBonePlan(false).Entries.ContainsKey(tip), Is.True);
+            foreach (var prefab in window.GenerateAssets().OfType<GameObject>())
+            {
+                var output = prefab.transform.Find("Model/Rig/Bone");
+                Assert.That(output, Is.Not.Null);
+                Assert.That(output.Find("Tip") != null, Is.EqualTo(prefab.name.EndsWith("_REMAIN")));
+            }
+            Assert.That(tip.parent, Is.EqualTo(bone));
+        }
+
+        [Test]
+        public void BadSourceOrStalePresetFailsBeforeMutatingOutput()
+        {
+            Settings.ExportBoneMap = true;
+            Settings.ExcludedRemainingBoneBranches = new[] { "Missing" };
+            Assert.Throws<InvalidOperationException>(() => window.GenerateAssets());
+            Assert.That(AssetDatabase.FindAssets("", new[] { folder }), Is.Empty);
+            var prefab = window.GeneratePartAssets().OfType<GameObject>().Single();
+            var instance = Object.Instantiate(prefab);
+            SceneManager.MoveGameObjectToScene(instance, scene);
+            var output = instance.GetComponentInChildren<SkinnedMeshRenderer>();
+            var independentBone = output.bones[0];
+            instance.transform.position = Vector3.up;
+            var map = instance.GetComponent<SkinnedMeshCutBoneMap>();
+            bone.name = "Renamed";
+            Assert.Throws<InvalidOperationException>(() => map.BindToSource(model.transform));
+            bone.name = "Bone";
+            Child(bone.parent, "Bone");
+            Assert.Throws<InvalidOperationException>(() => map.CopyPoseFrom(model.transform));
+            Assert.That(output.bones[0] == independentBone, Is.True);
+            Assert.That(instance.transform.position, Is.EqualTo(Vector3.up));
+        }
+
+        [Test]
+        public void MaskedAccessoryIsOnlyMappedOnTheSideWithItsMesh()
+        {
+            Settings.ExportBoneMap = true;
+            var accessory = Child(bone, "Accessory");
+            Child(accessory, "Tip");
+            skins[1].bones = new[] { accessory };
+            skins[1].rootBone = accessory;
+            skins[1].sharedMesh.bindposes = new[] { accessory.worldToLocalMatrix * skins[1].transform.localToWorldMatrix };
+            Settings.Masks = new[] { Mask(skins[0], SkinnedMeshCutMaskMode.KeepPart),
+                Mask(skins[1], SkinnedMeshCutMaskMode.KeepRemainder) };
+            foreach (var prefab in window.GenerateAssets().OfType<GameObject>())
+            {
+                bool part = prefab.name.EndsWith("_PART");
+                var plan = window.PreviewBonePlan(part);
+                Assert.That(plan.Entries.ContainsKey(accessory), Is.EqualTo(!part));
+                Assert.That(prefab.transform.Find("Model/Rig/Bone/Accessory/Tip") != null, Is.EqualTo(!part));
+            }
         }
 
         private static FieldInfo Field(string name)

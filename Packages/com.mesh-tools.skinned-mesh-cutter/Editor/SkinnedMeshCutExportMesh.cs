@@ -11,22 +11,104 @@ namespace MeshTools.Dismemberment.Editor
         /// <summary>출력 피벗 좌표로 메시를 변환하고 사용 중인 본만 남깁니다.</summary>
         public static Mesh Create(Mesh source, Matrix4x4 toOutput, out int[] sourceBoneIndices)
         {
+            Matrix4x4 inverse = ValidateMatrix(toOutput);
+            bool[] used = UsedBones(source);
+            Matrix4x4[] originalBindposes = source.bindposes;
+            var counts = source.GetBonesPerVertex();
+            var originalWeights = source.GetAllBoneWeights();
+            List<int> indices = new List<int>();
+            int[] remap = new int[used.Length];
+            List<Matrix4x4> bindposes = new List<Matrix4x4>();
+
+            for (int i = 0; i < used.Length; i++)
+            {
+                remap[i] = -1;
+
+                if (used[i])
+                {
+                    remap[i] = indices.Count;
+                    indices.Add(i);
+                    bindposes.Add(originalBindposes[i] * inverse);
+                }
+            }
+
+            sourceBoneIndices = indices.ToArray();
+            byte[] outputCounts = new byte[counts.Length];
+            List<BoneWeight1> outputWeights = new List<BoneWeight1>();
+            int offset = 0;
+
+            for (int vertex = 0; vertex < counts.Length; vertex++)
+            {
+                for (int j = 0; j < counts[vertex]; j++)
+                {
+                    BoneWeight1 weight = originalWeights[offset++];
+
+                    if (weight.weight > 0f)
+                    {
+                        weight.boneIndex = remap[weight.boneIndex];
+                        outputWeights.Add(weight);
+                        outputCounts[vertex]++;
+                    }
+                }
+            }
+
+            Mesh mesh = UnityEngine.Object.Instantiate(source);
+            mesh.name = source.name;
+
+            try
+            {
+                TransformGeometry(mesh, toOutput, inverse.transpose);
+                mesh.bindposes = bindposes.ToArray();
+
+                // 인덱스가 같으면 복제된 가중치를 유지해 Unity의 재정규화로 인한 오차를 피한다.
+                if (sourceBoneIndices.Length != originalBindposes.Length
+                    || outputWeights.Count != originalWeights.Length)
+                {
+                    using (NativeArray<byte> nativeCounts = new NativeArray<byte>(outputCounts, Allocator.Temp))
+                    using (NativeArray<BoneWeight1> nativeWeights = new NativeArray<BoneWeight1>(outputWeights.ToArray(), Allocator.Temp))
+                    {
+                        mesh.SetBoneWeights(nativeCounts, nativeWeights);
+                    }
+                }
+
+                mesh.RecalculateBounds();
+
+                return mesh;
+            }
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(mesh);
+                throw;
+            }
+        }
+
+        /// <summary>절단 메시에서 양수 가중치를 쓰는 원본 본 인덱스를 출력 순서대로 반환한다.</summary>
+        public static int[] GetUsedBoneIndices(Mesh source)
+        {
+            var used = UsedBones(source);
+            var indices = new List<int>();
+            for (int i = 0; i < used.Length; i++)
+                if (used[i]) indices.Add(i);
+            return indices.ToArray();
+        }
+
+        private static bool[] UsedBones(Mesh source)
+        {
             if (source == null || !source.isReadable)
             {
                 throw new InvalidOperationException("읽기 가능한 절단 메시가 필요합니다.");
             }
 
-            Matrix4x4 inverse = ValidateMatrix(toOutput);
-            Matrix4x4[] originalBindposes = source.bindposes;
+            int bindPoseCount = source.bindposeCount;
             NativeArray<byte> counts = source.GetBonesPerVertex();
             NativeArray<BoneWeight1> originalWeights = source.GetAllBoneWeights();
 
-            if (counts.Length != source.vertexCount || originalBindposes.Length == 0)
+            if (counts.Length != source.vertexCount || bindPoseCount == 0)
             {
                 throw new InvalidOperationException("저장 메시의 본 가중치와 Bind Pose가 유효하지 않습니다.");
             }
 
-            bool[] used = new bool[originalBindposes.Length];
+            bool[] used = new bool[bindPoseCount];
             int offset = 0;
 
             for (int vertex = 0; vertex < counts.Length; vertex++)
@@ -72,70 +154,7 @@ namespace MeshTools.Dismemberment.Editor
                 throw new InvalidOperationException("정점별 가중치 수가 전체 스킨 데이터와 다릅니다.");
             }
 
-            List<int> indices = new List<int>();
-            int[] remap = new int[used.Length];
-            List<Matrix4x4> bindposes = new List<Matrix4x4>();
-
-            for (int i = 0; i < used.Length; i++)
-            {
-                remap[i] = -1;
-
-                if (used[i])
-                {
-                    remap[i] = indices.Count;
-                    indices.Add(i);
-                    bindposes.Add(originalBindposes[i] * inverse);
-                }
-            }
-
-            sourceBoneIndices = indices.ToArray();
-            byte[] outputCounts = new byte[counts.Length];
-            List<BoneWeight1> outputWeights = new List<BoneWeight1>();
-            offset = 0;
-
-            for (int vertex = 0; vertex < counts.Length; vertex++)
-            {
-                for (int j = 0; j < counts[vertex]; j++)
-                {
-                    BoneWeight1 weight = originalWeights[offset++];
-
-                    if (weight.weight > 0f)
-                    {
-                        weight.boneIndex = remap[weight.boneIndex];
-                        outputWeights.Add(weight);
-                        outputCounts[vertex]++;
-                    }
-                }
-            }
-
-            Mesh mesh = UnityEngine.Object.Instantiate(source);
-            mesh.name = source.name;
-
-            try
-            {
-                TransformGeometry(mesh, toOutput, inverse.transpose);
-                mesh.bindposes = bindposes.ToArray();
-
-                // 인덱스가 같으면 복제된 가중치를 유지해 Unity의 재정규화로 인한 오차를 피한다.
-                if (sourceBoneIndices.Length != originalBindposes.Length
-                    || outputWeights.Count != originalWeights.Length)
-                {
-                    using (NativeArray<byte> nativeCounts = new NativeArray<byte>(outputCounts, Allocator.Temp))
-                    using (NativeArray<BoneWeight1> nativeWeights = new NativeArray<BoneWeight1>(outputWeights.ToArray(), Allocator.Temp))
-                    {
-                        mesh.SetBoneWeights(nativeCounts, nativeWeights);
-                    }
-                }
-
-                mesh.RecalculateBounds();
-
-                return mesh;
-            }
-            catch
-            {
-                UnityEngine.Object.DestroyImmediate(mesh);
-                throw;
-            }
+            return used;
         }
 
         /// <summary>메시 좌표 변환 행렬이 유한하고 역변환 가능한지 검증합니다.</summary>

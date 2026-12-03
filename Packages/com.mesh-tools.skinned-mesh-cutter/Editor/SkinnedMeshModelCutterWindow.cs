@@ -122,6 +122,7 @@ namespace MeshTools.Dismemberment.Editor
                 if (m_selectColliders) ColliderAction(StartColliderSelection);
                 MarkPreviewDirty();
             }
+            DrawBoneSettings();
         }
 
         private Transform AuthorBone(Transform source)

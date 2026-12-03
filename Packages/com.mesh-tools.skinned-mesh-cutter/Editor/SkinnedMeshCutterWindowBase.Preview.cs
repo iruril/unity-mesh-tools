@@ -12,7 +12,7 @@ namespace MeshTools.Dismemberment.Editor
         #region 미리보기 수명
 
         /// <summary>설정 변경 후 절단 미리보기 재계산을 예약합니다.</summary>
-        protected void MarkPreviewDirty()
+        protected virtual void MarkPreviewDirty()
         {
             m_previewDirty = true;
             m_previewRequestedAt = EditorApplication.timeSinceStartup;

@@ -2,6 +2,7 @@
   "name": "MeshTools.SkinnedMeshCutter.Editor.Tests",
   "rootNamespace": "MeshTools.Dismemberment.Editor.Tests",
   "references": [
+    "MeshTools.SkinnedMeshCutter",
     "MeshTools.SkinnedMeshCutter.Editor"
   ],
   "includePlatforms": [

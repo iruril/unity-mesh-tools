@@ -2,6 +2,7 @@
   "name": "MeshTools.SkinnedMeshCutter.Editor",
   "rootNamespace": "MeshTools.Dismemberment.Editor",
   "references": [
+    "MeshTools.SkinnedMeshCutter",
     "Unity.ProBuilder"
   ],
   "includePlatforms": [

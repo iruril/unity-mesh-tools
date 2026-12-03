@@ -7,7 +7,7 @@ Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, �
 Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.2.7
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.3.0
 ```
 
 | Unity 버전 | ProBuilder 버전 |
@@ -27,6 +27,22 @@ https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.ski
 절단 미리보기와 콜라이더 선택 화면에는 체크된 메시와 그 본에 연결된 콜라이더가 표시됩니다. 공유 본은 연결된 메시가 하나라도 체크되어 있으면 표시됩니다. 체크를 다시 켜면 저장된 마스크와 콜라이더 제외 설정을 다시 사용할 수 있습니다.
 
 출력은 메시별 이름, 부모 계층, 재질과 본 연결을 보존합니다.
+
+## 절단 출력의 본 연결
+
+모델 설정에서 **출력에 원본 본 연결 저장**을 켜면 각 출력 프리팹에 `SkinnedMeshCutBoneMap`이 추가됩니다. PART와 REMAIN의 제외할 가지를 각각 지정하고 **현재 절단 결과의 본 미리보기**로 경로와 보존 이유를 확인합니다. 이 옵션은 기본으로 꺼져 있습니다.
+
+출력에 면이 있는 스킨의 루트 아래에서 보조 본을 보존합니다. 제외한 가지에서도 실제 가중치가 있는 본, 스킨 루트와 필수 상위 경로는 남습니다. 한쪽에만 남은 부속 스킨의 독립 골격은 그쪽에 포함됩니다. 별도로 선택한 물리 구성에는 추가 Transform이 필요할 수 있습니다.
+
+런타임 어셈블리 `MeshTools.SkinnedMeshCutter`의 `MeshTools.Dismemberment.SkinnedMeshCutBoneMap`을 사용합니다. 인수는 제작할 때 선택한 모델 루트에 대응하는 인스턴스입니다. 같은 부모 아래의 본 이름은 고유해야 합니다. 대응하는 본 계층과 바인드 포즈가 같은 모델에 사용합니다.
+
+```csharp
+var map = piece.GetComponent<SkinnedMeshCutBoneMap>();
+map.BindToSource(actorModel);  // 붙어 있는 조각의 스킨이 원본 본을 직접 사용한다.
+map.CopyPoseFrom(actorModel);  // 분리 직전 한 번 호출해 자체 골격으로 전환한다.
+```
+
+호출 전 출력 계층을 제작 상태로 두고 물리 시뮬레이션은 자세 적용 후 시작합니다. 출력 피벗은 원본 모델을 기준으로 배치됩니다. 피벗에 0 스케일이나 전단이 생기는 부모 조합은 지원하지 않습니다. 두 출력은 같은 원본 본을 독립적으로 사용할 수 있습니다.
 
 ## 마스크와 단면 UV
 

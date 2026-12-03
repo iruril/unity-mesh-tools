@@ -22,6 +22,10 @@ namespace MeshTools.Dismemberment.Editor
             if (EditorUtility.IsPersistent(m_source) && m_applyRemainingMesh)
                 throw new InvalidOperationException("원본에 남은 메시를 적용하려면 Prefab 편집 모드에서 모델을 여세요.");
             var authors = sources.Select(AuthorRenderer).ToArray();
+            if (m_modelSettings.ExportBoneMap && m_previewStage != null)
+                foreach (var rig in sources.SelectMany(skin => skin.rootBone != null
+                    ? new[] { skin.rootBone } : skin.bones).Where(bone => bone != null).Distinct())
+                    m_previewStage.IncludeHierarchy(rig);
             m_previewStage?.SamplePose(m_poseClip, m_poseTime);
             var results = new List<SkinnedMeshCutEngine.Result>();
             var roots = new List<GameObject>();
@@ -76,7 +80,8 @@ namespace MeshTools.Dismemberment.Editor
                         map.Add(authorRoot, model);
                         Material cap = side == 0 ? m_partCapMaterial : m_remainingCapMaterial;
                         if (cap == null) cap = common;
-                        int outputCount = 0;
+                        var plan = m_modelSettings.ExportBoneMap ? NewBonePlan(side == 0) : null;
+                        var outputSkins = new List<SkinnedMeshRenderer>();
                         for (int i = 0; i < sources.Length; i++)
                         {
                             Mesh cut = side == 0 ? results[i].Part : results[i].Remainder;
@@ -86,11 +91,18 @@ namespace MeshTools.Dismemberment.Editor
                             SaveAsset(mesh, stem + "_" + i + "_" + suffix + ".asset", assets, paths);
                             var input = authors[i];
                             var output = CreateModelOutputRenderer(sources[i], input, mesh, indices,
-                                root.transform, frame.inverse, map, model, cap);
+                                root.transform, frame.inverse, map, model, cap, plan == null);
                             SetOutputBounds(output);
-                            outputCount++;
+                            outputSkins.Add(output);
+                            plan?.AddRenderer(sources[i], indices);
                         }
-                        if (outputCount == 0) { DestroyImmediate(root); continue; }
+                        if (outputSkins.Count == 0) { DestroyImmediate(root); continue; }
+                        if (plan != null)
+                        {
+                            plan.IncludeRetainedBranches();
+                            plan.WriteTo(root, bone => CloneTransformPath(m_previewStage?.Map(bone) ?? AuthorBone(bone),
+                                root.transform, frame.inverse, map), outputSkins);
+                        }
                         if (ragdoll != null)
                         {
                             var plane = new Plane(frame.inverse.MultiplyVector(settings.Rotation * Vector3.forward),

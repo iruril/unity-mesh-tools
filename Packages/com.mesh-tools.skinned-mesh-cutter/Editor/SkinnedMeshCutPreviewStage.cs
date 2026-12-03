@@ -168,6 +168,13 @@ namespace MeshTools.Dismemberment.Editor
             return clone;
         }
 
+        /// <summary>보조 본을 포즈 샘플링 전에 한 번에 등록한다.</summary>
+        public void IncludeHierarchy(Transform root)
+        {
+            foreach (var node in root.GetComponentsInChildren<Transform>(true)) ClonePath(node);
+            IncludePath(root);
+        }
+
         /// <summary>같은 리그의 렌더러를 한 번만 복제하고 본을 작성 계층에 연결합니다.</summary>
         public SkinnedMeshRenderer IncludeRenderer(SkinnedMeshRenderer source,
             Func<SkinnedMeshRenderer, Material[]> resolveMaterials = null)
