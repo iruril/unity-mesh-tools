@@ -415,6 +415,39 @@ namespace MeshTools.Dismemberment.Editor.Tests
 
         private SkinnedMeshCutModelSettings Settings => (SkinnedMeshCutModelSettings)Field("m_modelSettings").GetValue(window);
 
+        [TestCase(false, false, new[] { "Body MODEL" })]
+        [TestCase(true, false, new[] { "Body PART", "Body REMAIN" })]
+        [TestCase(false, true, new[] { "Body MASK" })]
+        public void SelectedDisabledSourceIsVisibleOnlyInTheEditingStage(bool showResult, bool paintMask, string[] expected)
+        {
+            skins[0].enabled = false;
+            Settings.AllRenderers = false;
+            Settings.RendererPaths = new[] { SkinnedMeshCutModelUtility.RendererKey(model, skins[0]) };
+            Set("m_showResult", showResult);
+            Set("m_maskBrushEnabled", paintMask);
+            Set("m_maskRendererPath", Settings.RendererPaths[0]);
+
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(SkinnedMeshModelCutterWindow);
+            type.GetMethod("OpenPosePreview", flags).Invoke(window, null);
+            if (paintMask)
+            {
+                var editor = (SkinnedMeshCutMaskEditor)type.GetMethod("MaskEditor", flags).Invoke(window, new object[] { skins[0] });
+                Field("m_maskBrushEnabled").SetValue(editor, true);
+            }
+            type.GetMethod("RefreshCutPreview", flags).Invoke(window, null);
+
+            var stage = (SkinnedMeshCutPreviewStage)Field("m_previewStage").GetValue(window);
+            var visible = stage.scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<Renderer>())
+                .Where(renderer => renderer.enabled).Select(renderer => renderer.name).ToArray();
+            Assert.That(Field("m_previewError").GetValue(window), Is.Null);
+            Assert.That(visible, Is.EquivalentTo(expected));
+            Assert.That(skins[0].enabled, Is.False);
+            Assert.That(skins[1].enabled, Is.True);
+            type.GetMethod("ClosePosePreview", flags).Invoke(window, null);
+            Assert.That(skins[0].enabled, Is.False);
+        }
+
         [Test]
         public void PreviewSelection_HidesUncheckedReferenceAndRestoresSharedCollider()
         {

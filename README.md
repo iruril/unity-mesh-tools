@@ -7,7 +7,7 @@ Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, �
 Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.4.0
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.4.1
 ```
 
 | Unity 버전 | ProBuilder 버전 |
@@ -21,7 +21,7 @@ https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.ski
 
 1. `Tools > Skeletal Mesh Cutter`를 엽니다.
 2. `모델 루트`에 작업할 모델을 지정합니다. 하위 SkinnedMeshRenderer가 기본으로 모두 선택됩니다.
-3. 절단할 메시를 선택하고 작업 포즈를 지정합니다.
+3. 절단할 메시를 선택하고 작업 포즈를 지정합니다. 원본에서 렌더러를 꺼 둔 메시도 선택하면 편집 미리보기에 표시됩니다.
 4. `절단` 탭에서 절단 평면과 대상 본을 설정합니다. 선택한 메시에는 같은 월드 평면이 적용됩니다.
 
 절단 미리보기와 콜라이더 선택 화면에는 체크된 메시와 그 본에 연결된 콜라이더가 표시됩니다. 공유 본은 연결된 메시가 하나라도 체크되어 있으면 표시됩니다. 체크를 다시 켜면 저장된 마스크와 콜라이더 제외 설정을 다시 사용할 수 있습니다.

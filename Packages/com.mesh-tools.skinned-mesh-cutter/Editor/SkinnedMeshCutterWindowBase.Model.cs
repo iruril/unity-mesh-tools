@@ -50,7 +50,8 @@ namespace MeshTools.Dismemberment.Editor
 
                     void Add(Mesh mesh, Material material, Vector3 offset, string suffix)
                     {
-                        if (mesh != null) preview.Add(source, author, mesh, ModelOutputMaterials(source, mesh, material), offset, suffix);
+                        if (mesh != null) preview.Add(source, author, mesh, ModelOutputMaterials(source, mesh, material),
+                            offset, suffix, showDisabledSource: true);
                     }
                 }
                 m_previewError = null;
@@ -59,7 +60,7 @@ namespace MeshTools.Dismemberment.Editor
             {
                 preview.Clear();
                 m_previewStage.HideModelRenderers();
-                foreach (var skin in selected) authorRenderer(skin).enabled = skin.enabled;
+                foreach (var skin in selected) m_previewStage.IncludeRenderer(skin).enabled = true;
                 m_previewError = error.Message;
             }
         }

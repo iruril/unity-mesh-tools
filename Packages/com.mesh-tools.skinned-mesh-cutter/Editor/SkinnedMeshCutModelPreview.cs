@@ -13,6 +13,10 @@ namespace MeshTools.Dismemberment.Editor
 
         public void Add(SkinnedMeshRenderer source, SkinnedMeshRenderer author, Mesh mesh,
             Material[] materials, Vector3 separation, string suffix)
+            => Add(source, author, mesh, materials, separation, suffix, showDisabledSource: false);
+
+        internal void Add(SkinnedMeshRenderer source, SkinnedMeshRenderer author, Mesh mesh,
+            Material[] materials, Vector3 separation, string suffix, bool showDisabledSource)
         {
             if (mesh == null) return;
             var baked = new Mesh { name = source.name + " " + suffix, hideFlags = HideFlags.HideAndDontSave };
@@ -26,7 +30,7 @@ namespace MeshTools.Dismemberment.Editor
             finally { author.sharedMesh = original; }
             var renderer = CreateDisplay(source, author, baked, materials, suffix);
             renderer.transform.localPosition = author.transform.InverseTransformVector(separation);
-            renderer.enabled = source.enabled;
+            renderer.enabled = showDisabledSource || source.enabled;
         }
 
         /// <summary>마스크 편집기의 메시를 빌려 표시하며 정리할 때 원본 메시는 유지합니다.</summary>
