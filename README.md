@@ -7,7 +7,7 @@ Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, �
 Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.4.1
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.5.0
 ```
 
 | Unity 버전 | ProBuilder 버전 |
@@ -101,3 +101,10 @@ MIT License로 제공합니다. 전문은 저장소의 `LICENSE`와 패키지의
 같은 원본 스킨을 여러 부위로 나눌 때는 렌더러마다 `SkinnedMeshCutSequence`를 하나 생성하고, 각 프리셋의 원본 삼각형 마스크로 `Cut`을 호출합니다. 매 단계의 PART를 저장한 뒤 마지막 `Remainder`를 몸통으로 저장하세요. 결과와 시퀀스는 `using`으로 해제합니다. 다음 단계에서 사용할 평면과 참조 본은 해당 프리셋의 작성 자세에서 전달합니다.
 
 출력 메시의 빈 재질 슬롯을 제거하고 같은 재질의 연속 삼각형 범위를 합치려면 `SkinnedMeshCutExportMesh.CompactMaterialSlots`의 반환값을 출력 렌더러의 `sharedMaterials`로 지정하세요.
+
+
+### 절단 경계의 자세 유지
+
+내보낼 몸통 메시에서 재질을 합치기 전에 `SkinnedMeshCutSeamBuilder.Prepare(mesh, submeshGroups)`를 호출합니다. 단면 서브메시마다 부위 번호를 주고 원본 표면에는 -1을 줍니다. 반환한 슬롯 순서대로 기존 본 배열 끝에 각 `slot.source`의 본을 덧붙이고, 이 렌더러의 `SkinnedMeshCutSeams.Configure`에 고유 표면 키와 슬롯을 전달하세요.
+
+부위가 떨어지는 순간 `SetCut(group, anchor, true)`를 호출하면 단면과 같은 위치의 외피가 당시 모양으로 남은 기준 본을 따릅니다. 다음 외피 정점까지는 삼각형 안에서 보정량이 줄어듭니다. 여러 개체가 원본 메시를 공유할 수 있습니다. 잘린 개체는 첫 절단 때 만든 메시 사본을 재사용합니다. `Capture`와 `Restore`로 같은 출력 레이아웃 사이에 절단 자세를 전달할 수 있습니다. 복원 시 마스크로 해당 그룹을 먼저 켜고 저장한 자세를 적용하세요. 풀에 반환할 때 `ResetCuts`를 호출합니다.
