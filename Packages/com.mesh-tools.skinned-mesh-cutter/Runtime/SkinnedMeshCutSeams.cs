@@ -47,7 +47,7 @@ namespace MeshTools.Dismemberment
             foreach (var slot in m_slots)
             {
                 groups = Math.Max(groups, slot.group + 1);
-                m_layout = unchecked((m_layout * 31 + slot.group + 1) * 31 + slot.source + 1);
+                m_layout = AppendLayout(m_layout, slot);
             }
             m_cut = new bool[groups];
             m_instance = Instantiate(m_shared);
@@ -99,17 +99,34 @@ namespace MeshTools.Dismemberment
         public void Restore(Pose pose)
         {
             if (m_active == 0) return;
-            var saved = pose != null && pose.surface == m_surface && pose.layout == m_layout
-                && pose.bindposes?.Length == m_slots.Length ? pose.bindposes : null;
+            var saved = MatchingBindposes(pose);
             int first = m_bind.Length - m_slots.Length;
             for (int i = 0; i < m_slots.Length; i++)
             {
                 int index = first + i;
                 if (!m_cut[m_slots[i].group]) continue;
-                m_currentBind[index] = saved != null ? saved[i]
+                m_currentBind[index] = saved != null && i < saved.Length ? saved[i]
                     : m_current[index].worldToLocalMatrix * m_original[index].localToWorldMatrix * m_bind[index];
             }
             Apply();
+        }
+
+        private static int AppendLayout(int layout, Slot slot)
+            => unchecked((layout * 31 + slot.group + 1) * 31 + slot.source + 1);
+
+        private Matrix4x4[] MatchingBindposes(Pose pose)
+        {
+            if (pose?.bindposes == null || pose.surface != m_surface || pose.bindposes.Length > m_slots.Length)
+                return null;
+            int length = pose.bindposes.Length;
+            int layout = m_layout;
+            if (length < m_slots.Length)
+            {
+                // 이전 저장 뒤에 외피 본 슬롯만 추가됐다면 당시의 단면 자세를 그대로 복원한다.
+                layout = 0;
+                for (int i = 0; i < length; i++) layout = AppendLayout(layout, m_slots[i]);
+            }
+            return pose.layout == layout ? pose.bindposes : null;
         }
 
         public void ResetCuts()

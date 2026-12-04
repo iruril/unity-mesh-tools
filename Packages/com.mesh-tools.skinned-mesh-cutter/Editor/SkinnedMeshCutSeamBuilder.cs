@@ -66,5 +66,68 @@ namespace MeshTools.Dismemberment.Editor
             finally { weights.Dispose(); }
             return slots.ToArray();
         }
+
+        /// <summary>몸통 외피의 가중치 중 절단 가지에 속하는 본만 그 부위의 슬롯으로 연결한다.
+        /// 기존 단면 슬롯을 유지하므로 아직 붙어 있는 부위의 접합선은 원래 스키닝을 따른다.</summary>
+        public static SkinnedMeshCutSeams.Slot[] IncludeDetachedBranches(Mesh mesh, SkinnedMeshCutSeams.Slot[] slots,
+            IReadOnlyList<Transform> originalBones, IReadOnlyList<Transform[]> rootsByGroup)
+        {
+            if (mesh == null || !mesh.isReadable || slots == null || originalBones == null || rootsByGroup == null
+                || mesh.bindposeCount != originalBones.Count + slots.Length)
+                throw new ArgumentException("출력 메시의 원본 본과 단면 슬롯을 확인하세요.");
+
+            var roots = new Dictionary<Transform, int>();
+            for (int group = 0; group < rootsByGroup.Count; group++)
+                foreach (var root in rootsByGroup[group] ?? Array.Empty<Transform>())
+                {
+                    if (root == null) continue;
+                    if (roots.TryGetValue(root, out int existing) && existing != group)
+                        throw new ArgumentException("같은 절단 가지의 루트를 여러 그룹에 지정했습니다: " + root.name);
+                    roots[root] = group;
+                }
+            if (roots.Count == 0) return slots;
+
+            int count = originalBones.Count;
+            var groups = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                groups[i] = -1;
+                for (var bone = originalBones[i]; bone != null; bone = bone.parent)
+                    if (roots.TryGetValue(bone, out int group)) { groups[i] = group; break; }
+            }
+            var remap = new int[count];
+            Array.Fill(remap, -1);
+            for (int i = 0; i < slots.Length; i++)
+                if (groups[slots[i].source] == slots[i].group) remap[slots[i].source] = count + i;
+
+            var expanded = new List<SkinnedMeshCutSeams.Slot>(slots);
+            using var buffer = new NativeArray<BoneWeight1>(mesh.GetAllBoneWeights(), Allocator.Temp);
+            var weights = buffer;
+            bool changed = false;
+            for (int i = 0; i < weights.Length; i++)
+            {
+                var weight = weights[i];
+                int source = weight.boneIndex;
+                if (source >= count || groups[source] < 0 || weight.weight <= 0f) continue;
+                if (remap[source] < 0)
+                {
+                    remap[source] = count + expanded.Count;
+                    expanded.Add(new SkinnedMeshCutSeams.Slot { group = groups[source], source = source });
+                }
+                weight.boneIndex = remap[source];
+                weights[i] = weight;
+                changed = true;
+            }
+            if (!changed) return slots;
+            using var counts = new NativeArray<byte>(mesh.GetBonesPerVertex(), Allocator.Temp);
+            if (expanded.Count > slots.Length)
+            {
+                var poses = new List<Matrix4x4>(mesh.bindposes);
+                for (int i = slots.Length; i < expanded.Count; i++) poses.Add(poses[expanded[i].source]);
+                mesh.bindposes = poses.ToArray();
+            }
+            mesh.SetBoneWeights(counts, weights);
+            return expanded.Count == slots.Length ? slots : expanded.ToArray();
+        }
     }
 }

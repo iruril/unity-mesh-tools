@@ -8,6 +8,65 @@ namespace MeshTools.Dismemberment.Editor.Tests
     public sealed class SkinnedMeshCutSeamTests
     {
         [Test]
+        public void DetachedBranchesReuseRimSlotsAndPreserveMixedAndOppositeWeights()
+        {
+            var root = new GameObject("Rig");
+            var mesh = new Mesh();
+            try
+            {
+                Transform Bone(string name, Transform parent)
+                {
+                    var bone = new GameObject(name).transform;
+                    bone.SetParent(parent, false);
+                    return bone;
+                }
+                var arm = Bone("Arm", root.transform);
+                var hand = Bone("Hand", arm);
+                var other = Bone("Other", root.transform);
+                var bones = new[] { arm, hand, other };
+                mesh.vertices = new[] { Vector3.up, Vector3.right, Vector3.forward, Vector3.one };
+                mesh.bindposes = Enumerable.Repeat(Matrix4x4.identity, 4).ToArray();
+                BoneWeight Weight(int index) => new BoneWeight { boneIndex0 = index, weight0 = 1 };
+                mesh.boneWeights = new[] { Weight(3), Weight(0), Weight(2),
+                    new BoneWeight { boneIndex0 = 2, weight0 = .6f, boneIndex1 = 1, weight1 = .4f } };
+                var skin = root.AddComponent<SkinnedMeshRenderer>();
+                skin.sharedMesh = mesh;
+                skin.bones = new[] { arm, hand, other, arm };
+                var legacy = new[] { new SkinnedMeshCutSeams.Slot { group = 0, source = 0 } };
+                var seams = root.AddComponent<SkinnedMeshCutSeams>();
+                seams.Configure("Body", legacy);
+                arm.localRotation = Quaternion.Euler(30, 15, 10);
+                seams.SetCut(0, root.transform, true);
+                var previous = seams.Capture();
+                seams.ResetCuts();
+                Object.DestroyImmediate(seams);
+                var roots = new[] { new[] { arm } };
+                var slots = SkinnedMeshCutSeamBuilder.IncludeDetachedBranches(mesh, legacy, bones, roots);
+                Assert.That(slots.Length, Is.EqualTo(2));
+                Assert.That(slots[1].source, Is.EqualTo(1));
+                var weights = mesh.boneWeights;
+                Assert.That(weights.Select(w => w.boneIndex0), Is.EqualTo(new[] { 3, 3, 2, 2 }));
+                Assert.That(weights[3].boneIndex1, Is.EqualTo(4));
+                Assert.That(weights[3].weight1, Is.EqualTo(.4f).Within(.0001f));
+                Assert.That(SkinnedMeshCutSeamBuilder.IncludeDetachedBranches(mesh, slots, bones, roots), Is.SameAs(slots));
+                skin.bones = new[] { arm, hand, other, arm, hand };
+                seams = root.AddComponent<SkinnedMeshCutSeams>();
+                seams.Configure("Body", slots);
+                arm.localRotation = Quaternion.Euler(8, 70, 3);
+                seams.SetCut(0, root.transform, true);
+                var current = seams.Capture();
+                seams.Restore(previous);
+                var restored = seams.Capture();
+                Assert.That(restored.bindposes[0], Is.EqualTo(previous.bindposes[0]));
+                Assert.That(restored.bindposes[1], Is.EqualTo(current.bindposes[1]));
+                Assert.That(skin.bones[2], Is.SameAs(other));
+                seams.ResetCuts();
+                Assert.That(skin.sharedMesh, Is.SameAs(mesh));
+            }
+            finally { Object.DestroyImmediate(root); Object.DestroyImmediate(mesh); }
+        }
+
+        [Test]
         public void CutPreservesOnlyItsRimAcrossMotionRestoreAndReuse()
         {
             var root = new GameObject("Rig");
