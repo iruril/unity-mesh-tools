@@ -513,6 +513,33 @@ namespace MeshTools.Dismemberment.Editor
             return planes.ToArray();
         }
 
+        /// <summary>새로 만든 같은 종류의 관절에 설정을 복사하고 대상 리그의 강체에 연결합니다.</summary>
+        public static void CopyJointSettings(Joint source, Joint destination, Rigidbody connectedBody)
+        {
+            if (source.GetType() != destination.GetType())
+                throw new ArgumentException("원본과 대상의 관절 종류가 다릅니다.", nameof(destination));
+
+            // CopySerialized는 연결을 교체하기 전에 원본 씬의 강체를 대상 관절에 적용한다.
+            // 소유 오브젝트와 물리 참조를 제외하고, 제한·스프링 등의 중첩 설정은 통째로 복사한다.
+            using (var input = new SerializedObject(source))
+            using (var output = new SerializedObject(destination))
+            {
+                var property = input.GetIterator();
+                for (bool first = true; property.Next(first); first = false)
+                {
+                    if (property.propertyType == SerializedPropertyType.ObjectReference
+                        || property.propertyPath == "m_ObjectHideFlags") continue;
+
+                    output.CopyFromSerializedProperty(property);
+                }
+                output.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            destination.connectedBody = connectedBody;
+            // Unity 2022에서는 직렬화된 수동 앵커가 누락될 수 있어 연결 후 값을 명시한다.
+            if (!source.autoConfigureConnectedAnchor) destination.connectedAnchor = source.connectedAnchor;
+        }
+
         /// <summary>양쪽 강체가 모두 출력에 남은 관절만 복사하고 연결을 재설정합니다.</summary>
         private static void CopyJoints(Dictionary<Rigidbody, Rigidbody> bodies)
         {
@@ -527,8 +554,7 @@ namespace MeshTools.Dismemberment.Editor
                     }
 
                     Joint joint = (Joint)pair.Value.gameObject.AddComponent(original.GetType());
-                    EditorUtility.CopySerialized(original, joint);
-                    joint.connectedBody = connected;
+                    CopyJointSettings(original, joint, connected);
                 }
             }
         }

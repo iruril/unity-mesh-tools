@@ -58,8 +58,7 @@ namespace MeshTools.Dismemberment.Editor
                     if (joint == null)
                     {
                         joint = (Joint)Undo.AddComponent(body.gameObject, originalJoint.GetType());
-                        EditorUtility.CopySerialized(originalJoint, joint);
-                        joint.connectedBody = connected != null ? bodies[connected] : null;
+                        CopyJointSettings(originalJoint, joint, connected != null ? bodies[connected] : null);
                     }
                     else if (joint.connectedBody == null && connected != null)
                     {

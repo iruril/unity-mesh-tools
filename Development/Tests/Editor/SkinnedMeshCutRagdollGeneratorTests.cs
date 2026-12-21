@@ -115,6 +115,48 @@ namespace MeshTools.Dismemberment.Editor.Tests
             }
         }
 
+        /// <summary>서로 다른 미리보기 씬 사이에서 원본 강체를 임시로 연결하지 않아야 합니다.</summary>
+        [Test]
+        public void ApplyToSource_ConnectsOnlyDestinationBodiesAndPreservesJointSettings()
+        {
+            using (var rig = SkinnedMeshCutRagdoll.Prepare(source, source,
+                original => original, SkinnedMeshCutRagdollMode.Generate, null, 60f, true))
+            {
+                var joint = rig.Root.GetComponentInChildren<CharacterJoint>(true);
+                var connected = joint.connectedBody;
+                joint.autoConfigureConnectedAnchor = false;
+                joint.connectedAnchor = new Vector3(0.07f, 0.18f, -0.01f);
+                joint.breakForce = 37f;
+                joint.swing1Limit = new SoftJointLimit { limit = 27f, bounciness = 0.4f };
+
+                var warnings = new List<string>();
+                void Capture(string message, string stack, LogType type)
+                {
+                    if (message.Contains("different physics scenes")) warnings.Add(message);
+                }
+
+                Application.logMessageReceived += Capture;
+                try
+                {
+                    rig.ApplyToSource();
+                }
+                finally
+                {
+                    Application.logMessageReceived -= Capture;
+                }
+
+                Assert.That(warnings, Is.Empty);
+                var copy = root.GetComponentsInChildren<CharacterJoint>(true).Single(item => item.name == joint.name);
+                Assert.That(copy.connectedBody, Is.SameAs(bones.Values.Single(bone => bone.name == connected.name).GetComponent<Rigidbody>()));
+                Assert.That(copy.autoConfigureConnectedAnchor, Is.False);
+                Assert.That(copy.connectedAnchor, Is.EqualTo(joint.connectedAnchor));
+                Assert.That(copy.breakForce, Is.EqualTo(joint.breakForce));
+                Assert.That(copy.swing1Limit.limit, Is.EqualTo(joint.swing1Limit.limit));
+                Assert.That(copy.swing1Limit.bounciness, Is.EqualTo(joint.swing1Limit.bounciness));
+                Assert.That(joint.connectedBody, Is.SameAs(connected));
+            }
+        }
+
         /// <summary>Bz가 설치된 경우에도 Unity 내장 생성기 자체가 독립적으로 실행되는지 검증합니다.</summary>
         [Test]
         public void BuiltInBuilder_CreatesNativeRagdoll()
