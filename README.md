@@ -7,7 +7,7 @@ Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, �
 Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.5.3
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.6.0
 ```
 
 | Unity 버전 | ProBuilder 버전 |
@@ -82,6 +82,17 @@ piece.CopyPreparedPose(source);
 - Bz가 없으면 Unity 내장 Ragdoll Builder를 사용합니다. Bz 설치는 선택 사항입니다.
 - Unity 내장 생성기는 기본 11개 강체를 구성합니다. 별도 손·발 강체 추가 옵션은 Bz 사용 시에만 활성화됩니다.
 - 기존 래그돌 참조를 복사하는 기능은 생성기 설치 여부와 관계없이 사용할 수 있습니다.
+
+## 부분 래그돌 구동
+
+`RagdollMuscleRig`는 표시 루트와 같은 씬에 물리 골격을 한 번 복제해 보관합니다. 물리 프리팹에는 고유한 이름의 강체와 부모를 연결하는 CharacterJoint가 필요합니다. 애니메이터와 렌더러는 복제본에서 끕니다. 표시 본은 강체와 이름이 같아야 하며, 배열에는 지지 본, 구동할 자식 본, 전신 전환 때만 쓸 나머지 본을 부모 순서로 넣습니다.
+
+1. `new RagdollMuscleRig(prefab, actor, sources, drivenCount)`로 준비합니다. `sources[0]`이 지지 본이며 `drivenCount`는 지지 본을 제외한 개수입니다.
+2. `Begin()`으로 현재 자세를 읽고, 구동할 본마다 `SetDrive(index, stiffness, damping, torqueLimit)`를 지정합니다. 회전 강성은 N·m/rad, 감쇠는 N·m·s/rad, 토크 상한은 N·m입니다. 구동 인덱스 0은 `sources[1]`입니다.
+3. `TryImpulse(index, point, impulse)`에 월드 작용점(m)과 충격량(N·s)을 전달합니다. 고정 물리 틱 직전에 `Step(Time.fixedDeltaTime)`을 한 번 호출합니다.
+4. 애니메이션 평가 전에 `RestorePose()`, 평가 후에 `Present(Time.deltaTime, weight)`를 호출합니다. 가중치는 0부터 1입니다. 부분 구동은 외부 이동을 유지하면서 회전만 표시합니다.
+5. 이동 주체와 캡슐 충돌을 중지한 뒤 `Release(velocity)`로 전신 물리에 넘길 수 있습니다. 속도는 월드 기준 m/s입니다. 이때도 표시와 물리 갱신을 계속합니다.
+6. `Stop()`은 구동과 대기 중인 충격을 취소합니다. 같은 표시 골격에 다시 사용할 수 있습니다. 캐릭터를 제거할 때는 `Dispose()`로 별도 물리 루트까지 해제합니다.
 
 ## 출력과 업데이트
 
