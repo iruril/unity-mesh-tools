@@ -8,6 +8,11 @@ namespace MeshTools.Dismemberment
         internal readonly Transform Target;
         internal readonly Rigidbody Body;
         internal readonly Transform Simulated;
+        internal readonly float Mass;
+        internal Transform Parent;
+        internal CharacterJoint Joint;
+        internal RagdollJointRange Range;
+        private readonly Vector3 center;
         private Pose original;
         private Pose written;
         private bool applied;
@@ -17,12 +22,31 @@ namespace MeshTools.Dismemberment
         private Vector3 velocity;
         private Vector3 angular;
 
+        internal Vector3 WeightedCenter => Target.TransformPoint(center) * Mass;
+
         /// <summary>준비할 때만 본과 강체를 대응시킵니다.</summary>
         internal RagdollPose(Transform target, Rigidbody body)
         {
             Target = target;
             Body = body;
             Simulated = body.transform;
+            Mass = body.mass;
+            // 아직 활성화하지 않은 단일 기본 형상은 물리 엔진이 자동 중심을 만들기 전에 형상 중심을 쓴다.
+            center = body.centerOfMass;
+            if (body.automaticCenterOfMass)
+            {
+                Collider[] shapes = body.GetComponents<Collider>();
+                if (shapes.Length == 1)
+                {
+                    center = shapes[0] switch
+                    {
+                        CapsuleCollider capsule => capsule.center,
+                        SphereCollider sphere => sphere.center,
+                        BoxCollider box => box.center,
+                        _ => center
+                    };
+                }
+            }
         }
 
         /// <summary>비활성 상태에서 본을 먼저 정렬해 물리 관절의 기준 자세를 정합니다.</summary>
@@ -63,11 +87,7 @@ namespace MeshTools.Dismemberment
         internal void ApplyVelocity(Vector3 rootVelocity)
         {
             Vector3 linear = rootVelocity + velocity + Vector3.Cross(angular, Body.worldCenterOfMass - Body.position);
-#if UNITY_6000_0_OR_NEWER
             Body.linearVelocity = linear;
-#else
-            Body.velocity = linear;
-#endif
             Body.angularVelocity = angular;
         }
 

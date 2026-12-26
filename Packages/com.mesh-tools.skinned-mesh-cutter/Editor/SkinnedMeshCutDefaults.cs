@@ -40,14 +40,8 @@ namespace MeshTools.Dismemberment.Editor
         /// <summary>저장된 물리 기본값을 강체에 적용합니다.</summary>
         public void ApplyPhysics(Rigidbody body)
         {
-            // Unity 6의 감쇠 이름과 2022.3의 기존 API를 각각 사용한다.
-#if UNITY_6000_0_OR_NEWER
             body.linearDamping = m_drag;
             body.angularDamping = m_angularDrag;
-#else
-            body.drag = m_drag;
-            body.angularDrag = m_angularDrag;
-#endif
             body.interpolation = m_interpolation;
         }
 

@@ -1,21 +1,12 @@
 # Skeletal Mesh Cutter
 
-Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, 단면 UV, 래그돌을 설정하는 에디터 패키지입니다.
+Unity 6에서 스킨드 메시를 절단하고 마스크, 단면 UV, 래그돌을 설정하는 에디터 패키지입니다.
 
 ## 설치
 
-Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
+1.7부터 Unity 6과 ProBuilder 6.1.4를 사용합니다. Unity 2022.3 프로젝트는 기존 1.6.0을 유지합니다.
 
-```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.6.0
-```
-
-| Unity 버전 | ProBuilder 버전 |
-| --- | --- |
-| 2022.3 LTS | 5.2.4 |
-| 6.3 LTS | 6.1.4 |
-
-패키지는 ProBuilder 5.2.4를 최소 의존성으로 선언합니다. Unity 6에서는 ProBuilder 6.1.4를 설치합니다.
+Unity Package Manager에서 **Install package from disk**를 선택한 뒤 `Packages/com.mesh-tools.skinned-mesh-cutter/package.json`을 지정합니다.
 
 ## 모델과 메시 선택
 
@@ -88,11 +79,14 @@ piece.CopyPreparedPose(source);
 `RagdollMuscleRig`는 표시 루트와 같은 씬에 물리 골격을 한 번 복제해 보관합니다. 물리 프리팹에는 고유한 이름의 강체와 부모를 연결하는 CharacterJoint가 필요합니다. 애니메이터와 렌더러는 복제본에서 끕니다. 표시 본은 강체와 이름이 같아야 하며, 배열에는 지지 본, 구동할 자식 본, 전신 전환 때만 쓸 나머지 본을 부모 순서로 넣습니다.
 
 1. `new RagdollMuscleRig(prefab, actor, sources, drivenCount)`로 준비합니다. `sources[0]`이 지지 본이며 `drivenCount`는 지지 본을 제외한 개수입니다.
-2. `Begin()`으로 현재 자세를 읽고, 구동할 본마다 `SetDrive(index, stiffness, damping, torqueLimit)`를 지정합니다. 회전 강성은 N·m/rad, 감쇠는 N·m·s/rad, 토크 상한은 N·m입니다. 구동 인덱스 0은 `sources[1]`입니다.
-3. `TryImpulse(index, point, impulse)`에 월드 작용점(m)과 충격량(N·s)을 전달합니다. 고정 물리 틱 직전에 `Step(Time.fixedDeltaTime)`을 한 번 호출합니다.
-4. 애니메이션 평가 전에 `RestorePose()`, 평가 후에 `Present(Time.deltaTime, weight)`를 호출합니다. 가중치는 0부터 1입니다. 부분 구동은 외부 이동을 유지하면서 회전만 표시합니다.
-5. 이동 주체와 캡슐 충돌을 중지한 뒤 `Release(velocity)`로 전신 물리에 넘길 수 있습니다. 속도는 월드 기준 m/s입니다. 이때도 표시와 물리 갱신을 계속합니다.
-6. `Stop()`은 구동과 대기 중인 충격을 취소합니다. 같은 표시 골격에 다시 사용할 수 있습니다. 캐릭터를 제거할 때는 `Dispose()`로 별도 물리 루트까지 해제합니다.
+2. 필요하면 구동 전에 `UseRestLimits(index, tip)`으로 가동 범위를 보정합니다. 순번은 지지 본 다음부터 0이며 전신용 본도 포함합니다. 한쪽으로 접히는 팔꿈치와 무릎에는 각각 손과 발을 끝 본으로 넘깁니다. 주축이 양방향으로 움직이는 관절은 끝 본을 생략합니다.
+3. `Begin()`으로 현재 자세를 읽고, 구동할 본마다 `SetDrive(index, stiffness, damping, torqueLimit)`를 지정합니다. 회전 강성은 N·m/rad, 감쇠는 N·m·s/rad, 토크 상한은 N·m입니다. 구동 인덱스 0은 `sources[1]`입니다.
+4. `TryImpulse(index, point, impulse)`에 월드 작용점(m)과 충격량(N·s)을 전달합니다. 고정 물리 틱 직전에 `Step(Time.fixedDeltaTime)`을 한 번 호출합니다.
+5. 애니메이션 평가 전에 `RestorePose()`, 평가 후에 `Present(Time.deltaTime, weight)`를 호출합니다. 가중치는 0부터 1입니다. 부분 구동은 외부 이동을 유지하면서 회전만 표시합니다.
+6. 이동 주체와 캡슐 충돌을 중지한 뒤 `Release(velocity)`로 전신 물리에 넘길 수 있습니다. 속도는 월드 기준 m/s입니다. 이때도 표시와 물리 갱신을 계속합니다.
+7. `Stop()`은 구동과 대기 중인 충격을 취소합니다. 같은 표시 골격에 다시 사용할 수 있습니다. 캐릭터를 제거할 때는 `Dispose()`로 별도 물리 루트까지 해제합니다.
+
+`TotalMass`는 전체 질량(kg), `CenterOfMass`는 표시 자세의 월드 질량 중심(m)입니다. 비활성 복제본에서 단일 캡슐·구·상자의 자동 중심을 지원합니다. 복합 형상은 강체에 질량 중심을 명시합니다.
 
 ## 출력과 업데이트
 

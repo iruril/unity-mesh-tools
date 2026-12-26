@@ -21,6 +21,24 @@ namespace MeshTools.Dismemberment
 
         public bool IsReleased { get; private set; }
 
+        /// <summary>지지 본과 전신 전환에만 사용하는 본까지 포함한 총 질량(kg)입니다.</summary>
+        public float TotalMass { get; private set; }
+
+        /// <summary>현재 화면에 표시된 각 본의 질량 중심을 월드 좌표(m)로 합산합니다.</summary>
+        public Vector3 CenterOfMass
+        {
+            get
+            {
+                Vector3 weighted = Vector3.zero;
+                foreach (RagdollPose bone in bones)
+                {
+                    weighted += bone.WeightedCenter;
+                }
+
+                return weighted / TotalMass;
+            }
+        }
+
         /// <summary>루트와 지지 본, 구동 본, 나머지 본 순으로 연결합니다. 배열의 첫 원소는 지지 본입니다.</summary>
         public RagdollMuscleRig(GameObject prefab, Transform actor, Transform[] sources, int drivenCount)
         {
@@ -97,6 +115,7 @@ namespace MeshTools.Dismemberment
                 }
 
                 bones[i] = new RagdollPose(target, body);
+                TotalMass += bones[i].Mass;
                 if (i == 0)
                 {
                     continue;
@@ -114,11 +133,35 @@ namespace MeshTools.Dismemberment
                     throw new ArgumentException($"부모 강체와 표시 본을 먼저 지정하세요. {name}");
                 }
 
+                bones[i].Joint = joint;
+                bones[i].Parent = bones[parent].Target;
                 if (i <= muscles.Length)
                 {
                     muscles[i - 1] = new RagdollMuscle(body, joint.connectedBody, target, bones[parent].Target);
                 }
             }
+        }
+
+        /// <summary>구동 순번의 관절을 원본 한계에 맞춥니다. 한쪽으로 접히는 관절은 끝 본을 지정합니다.</summary>
+        public void UseRestLimits(int index, Transform tip = null)
+        {
+            if (IsActive)
+            {
+                throw new InvalidOperationException("구동하기 전에 관절 한계를 설정하세요.");
+            }
+
+            if (index < 0 || index >= bones.Length - 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index));
+            }
+
+            RagdollPose pose = bones[index + 1];
+            if (tip && (tip == pose.Target || !tip.IsChildOf(pose.Target)))
+            {
+                throw new ArgumentException("관절의 하위 끝 본을 지정하세요.", nameof(tip));
+            }
+
+            pose.Range = new RagdollJointRange(pose.Joint, pose.Parent, pose.Target, tip);
         }
 
         /// <summary>현재 자세를 기준으로 지지 본을 고정합니다. 재피격 시에는 기존 물리 상태를 계속 사용합니다.</summary>
@@ -300,6 +343,11 @@ namespace MeshTools.Dismemberment
             {
                 RagdollPose bone = bones[i];
                 bone.Body.gameObject.SetActive(released || i <= muscles.Length);
+                if (released || i <= muscles.Length)
+                {
+                    bone.Range?.Rebase();
+                }
+
                 bone.Align();
                 bone.Configure(released, !released && i == 0);
             }

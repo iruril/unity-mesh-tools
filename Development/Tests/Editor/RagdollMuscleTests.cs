@@ -133,21 +133,54 @@ namespace MeshTools.Dismemberment.Editor.Tests
             var body = GameObject.Find("Skeleton (Muscles)").GetComponentInChildren<ConfigurableJoint>()
                 .GetComponent<Rigidbody>();
             body.angularVelocity = Vector3.up * 4f;
-#if UNITY_6000_0_OR_NEWER
             body.linearVelocity = Vector3.back * 2f;
-#else
-            body.velocity = Vector3.back * 2f;
-#endif
             rig.Begin();
             Assert.That(body.angularVelocity.y, Is.EqualTo(4f).Within(.001f));
             rig.Stop();
             rig.Begin();
             Assert.That(body.angularVelocity.sqrMagnitude, Is.LessThan(1e-6f));
-#if UNITY_6000_0_OR_NEWER
             Assert.That(body.linearVelocity.sqrMagnitude, Is.LessThan(1e-6f));
-#else
-            Assert.That(body.velocity.sqrMagnitude, Is.LessThan(1e-6f));
-#endif
+        }
+
+        /// <summary>미리 접힌 관절은 남은 각도만 사용하고, 다시 시작해도 이전 보정이 누적되지 않습니다.</summary>
+        [Test]
+        public void RebaseAccountsForExistingBend()
+        {
+            rig.Dispose();
+            CharacterJoint source = prefab.GetComponentInChildren<CharacterJoint>();
+            source.lowTwistLimit = new SoftJointLimit { limit = -120f };
+            source.highTwistLimit = new SoftJointLimit { limit = 0f };
+            Transform tip = Child(target, "Hand");
+            target.localRotation = Quaternion.Euler(70f, 0f, 0f);
+            rig = new RagdollMuscleRig(prefab, actor.transform, new[] { support, target }, 1);
+            Assert.Throws<ArgumentException>(() => rig.UseRestLimits(0, support));
+            rig.UseRestLimits(0, tip);
+            rig.Begin();
+            CharacterJoint copy = GameObject.Find("Skeleton (Muscles)").GetComponentInChildren<CharacterJoint>();
+            Assert.AreEqual(-50f, copy.lowTwistLimit.limit, .01f);
+            Assert.AreEqual(70f, copy.highTwistLimit.limit, .01f);
+            rig.Release(Vector3.zero);
+            Assert.AreEqual(-50f, copy.lowTwistLimit.limit, .01f);
+            rig.Stop();
+            target.localRotation = Quaternion.identity;
+            rig.Begin();
+            Assert.AreEqual(-120f, copy.lowTwistLimit.limit, .01f);
+            Assert.AreEqual(-120f, source.lowTwistLimit.limit, .01f);
+        }
+
+        /// <summary>표시 자세의 질량 중심은 동작하지 않는 본도 포함하고 이동과 회전을 따릅니다.</summary>
+        [Test]
+        public void CenterUsesWeightedShapeOffsets()
+        {
+            rig.Dispose();
+            prefab.GetComponentInChildren<Rigidbody>().mass = 3f;
+            prefab.GetComponentInChildren<SphereCollider>().center = Vector3.right * .08f;
+            rig = new RagdollMuscleRig(prefab, actor.transform, new[] { support, target }, 1);
+            Assert.AreEqual(4f, rig.TotalMass, .001f);
+            actor.transform.SetPositionAndRotation(Vector3.left * 3f, Quaternion.Euler(0, 65f, 0));
+            target.localRotation = Quaternion.Euler(0f, 0f, 40f);
+            Vector3 expected = (support.position * 3f + target.TransformPoint(.08f, 0, 0)) / 4f;
+            Assert.Less(Vector3.Distance(expected, rig.CenterOfMass), .0001f);
         }
 
         /// <summary>잘못 연결된 리그의 생성에 실패해도 임시 루트를 남기지 않습니다.</summary>
