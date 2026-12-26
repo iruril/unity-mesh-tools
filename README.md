@@ -6,7 +6,13 @@ Unity 6에서 스킨드 메시를 절단하고 마스크, 단면 UV, 래그돌�
 
 1.7부터 Unity 6과 ProBuilder 6.1.4를 사용합니다. Unity 2022.3 프로젝트는 기존 1.6.0을 유지합니다.
 
-Unity Package Manager에서 **Install package from disk**를 선택한 뒤 `Packages/com.mesh-tools.skinned-mesh-cutter/package.json`을 지정합니다.
+Unity Package Manager에서 **Install package from git URL**을 선택하고 아래 주소를 입력합니다.
+
+```text
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.7.0
+```
+
+디스크에서 설치할 때는 `Packages/com.mesh-tools.skinned-mesh-cutter/package.json`을 지정합니다.
 
 ## 모델과 메시 선택
 
@@ -87,6 +93,10 @@ piece.CopyPreparedPose(source);
 7. `Stop()`은 구동과 대기 중인 충격을 취소합니다. 같은 표시 골격에 다시 사용할 수 있습니다. 캐릭터를 제거할 때는 `Dispose()`로 별도 물리 루트까지 해제합니다.
 
 `TotalMass`는 전체 질량(kg), `CenterOfMass`는 표시 자세의 월드 질량 중심(m)입니다. 비활성 복제본에서 단일 캡슐·구·상자의 자동 중심을 지원합니다. 복합 형상은 강체에 질량 중심을 명시합니다.
+
+전신 이관 후 `IsSettled(count, maxSpeed, maxAngularSpeed)`는 첫 `count`개 본이 모두 선속도(m/s)와 각속도(rad/s) 한계 안에 있으면 참을 반환합니다. 대기 중인 충격이 있으면 거짓입니다. 골반과 가슴을 먼저 연결한 리그에서는 `IsSettled(2, .32f, 2.5f)`로 몸통을 확인할 수 있습니다. 접지와 지지 면적은 별도로 확인합니다.
+
+지면을 탐색할 때 `Owns(collider)`로 이 리그의 충돌체를 제외할 수 있습니다. `TryImpulse`는 전신 이관 뒤에도 재사용할 수 있습니다.
 
 ## 출력과 업데이트
 

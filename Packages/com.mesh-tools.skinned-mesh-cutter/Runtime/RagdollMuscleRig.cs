@@ -39,6 +39,37 @@ namespace MeshTools.Dismemberment
             }
         }
 
+        /// <summary>이 리그의 복제본에 속한 충돌체를 지면 및 여유 공간 검사에서 제외할 때 사용합니다.</summary>
+        public bool Owns(Collider collider)
+        {
+            return root && collider && collider.transform.IsChildOf(root.transform);
+        }
+
+        /// <summary>전신 전환 후 앞쪽 본들의 속도가 지정한 선속도(m/s)와 각속도(rad/s) 이내인지 검사합니다.</summary>
+        public bool IsSettled(int count, float maxSpeed, float maxAngularSpeed)
+        {
+            if (!IsReleased || pendingImpulse || count < 1 || count > bones.Length
+                || !(maxSpeed >= 0f) || !(maxAngularSpeed >= 0f))
+            {
+                return false;
+            }
+
+            // 호출자가 지정한 지지 본부터 검사해 손끝의 미세한 잔진동과 몸통의 이동을 구분한다.
+            float speedSquared = maxSpeed * maxSpeed;
+            float angularSquared = maxAngularSpeed * maxAngularSpeed;
+            for (int i = 0; i < count; i++)
+            {
+                Rigidbody body = bones[i].Body;
+                if (body.linearVelocity.sqrMagnitude > speedSquared
+                    || body.angularVelocity.sqrMagnitude > angularSquared)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>루트와 지지 본, 구동 본, 나머지 본 순으로 연결합니다. 배열의 첫 원소는 지지 본입니다.</summary>
         public RagdollMuscleRig(GameObject prefab, Transform actor, Transform[] sources, int drivenCount)
         {

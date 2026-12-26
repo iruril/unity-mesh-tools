@@ -183,6 +183,31 @@ namespace MeshTools.Dismemberment.Editor.Tests
             Assert.Less(Vector3.Distance(expected, rig.CenterOfMass), .0001f);
         }
 
+        /// <summary>골반만 안정된 상태와 후속 충격을 구별하고 외부 충돌체는 계속 검출합니다.</summary>
+        [Test]
+        public void SettledChecksRequestedBodiesAndPendingImpulse()
+        {
+            rig.Begin();
+            Assert.IsFalse(rig.IsSettled(1, 1f, 1f));
+            rig.Release(Vector3.zero);
+            var shape = GameObject.Find("Skeleton (Muscles)").GetComponentInChildren<SphereCollider>();
+            Assert.IsTrue(rig.Owns(shape));
+            Assert.IsFalse(rig.Owns(prefab.GetComponentInChildren<SphereCollider>()));
+            Assert.IsFalse(rig.Owns(null));
+            Assert.IsFalse(rig.IsSettled(3, 1f, 1f));
+            Assert.IsTrue(rig.IsSettled(2, .1f, 1f));
+            shape.attachedRigidbody.linearVelocity = Vector3.up;
+            Assert.IsTrue(rig.IsSettled(1, .1f, 1f));
+            Assert.IsFalse(rig.IsSettled(2, .1f, 1f));
+            shape.attachedRigidbody.linearVelocity = Vector3.zero;
+            shape.attachedRigidbody.angularVelocity = Vector3.up * 2f;
+            Assert.IsFalse(rig.IsSettled(2, .1f, 1f));
+            Assert.IsTrue(rig.TryImpulse(0, target.position, Vector3.forward));
+            Assert.IsFalse(rig.IsSettled(1, .1f, 1f));
+            rig.Stop();
+            Assert.IsFalse(rig.IsSettled(1, .1f, 1f));
+        }
+
         /// <summary>잘못 연결된 리그의 생성에 실패해도 임시 루트를 남기지 않습니다.</summary>
         [Test]
         public void BadMappingLeavesNoRoot()
