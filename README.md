@@ -7,7 +7,7 @@ Unity 2022.3 LTS와 Unity 6에서 스킨드 메시를 절단하고 마스크, �
 Unity Package Manager의 **Add package from git URL**에서 다음 URL을 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.5.2
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.5.3
 ```
 
 | Unity 버전 | ProBuilder 버전 |
@@ -47,6 +47,15 @@ map.CopyPoseFrom(actorModel);  // 분리 직전 한 번 호출해 자체 골격�
 ```
 
 호출 전 출력 계층을 제작 상태로 두고 물리 시뮬레이션은 자세 적용 후 시작합니다. 출력 피벗은 원본 모델을 기준으로 배치됩니다. 피벗에 0 스케일이나 전단이 생기는 부모 조합은 지원하지 않습니다. 두 출력은 같은 원본 본을 독립적으로 사용할 수 있습니다.
+
+같은 캐릭터의 자세를 반복해서 읽을 때는 원본 쪽에 본 대응을 보관할 수 있습니다. 조각마다 해당 출력 프리팹으로 한 번씩 준비합니다.
+
+```csharp
+var source = piecePrefab.ResolvePoseSource(actorModel);
+piece.CopyPreparedPose(source);
+```
+
+`source`는 같은 출력 프리팹의 다른 인스턴스에도 사용할 수 있습니다. 원본의 본 이름, 계층, 모델이 바뀌면 다시 준비하세요. 준비된 복사 사이에는 출력의 본과 스킨 연결을 그대로 유지하세요. `BindToSource`로 다시 연결한 스킨은 다음 `CopyPreparedPose`가 독립 골격으로 돌려놓습니다.
 
 ## 마스크와 단면 UV
 

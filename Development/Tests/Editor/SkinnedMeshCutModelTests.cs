@@ -546,6 +546,60 @@ namespace MeshTools.Dismemberment.Editor.Tests
             Assert.That(b.position, Is.EqualTo(stopped));
         }
 
+        /// <summary>프리팹으로 준비한 두 원본을 같은 출력에 번갈아 복사하고 독립 연결과 자세를 검증합니다.</summary>
+        [Test]
+        public void PreparedPoseCanSwitchOwnersAndDetachAfterBinding()
+        {
+            Settings.ExportBoneMap = true;
+            var prefab = window.GeneratePartAssets().OfType<GameObject>().Single();
+            var template = prefab.GetComponent<SkinnedMeshCutBoneMap>();
+            var first = template.ResolvePoseSource(model.transform);
+            var other = Object.Instantiate(model);
+            SceneManager.MoveGameObjectToScene(other, scene);
+            var second = template.ResolvePoseSource(other.transform);
+            var nextBone = other.transform.Find("Rig/Bone");
+            var instance = Object.Instantiate(prefab);
+            SceneManager.MoveGameObjectToScene(instance, scene);
+            var map = instance.GetComponent<SkinnedMeshCutBoneMap>();
+            var skin = instance.GetComponentInChildren<SkinnedMeshRenderer>();
+            map.CopyPreparedPose(first);
+            var independent = skin.bones[0];
+            bone.localPosition += Vector3.right;
+            map.CopyPreparedPose(first);
+            Assert.That(Vector3.Distance(independent.position, bone.position), Is.LessThan(.0001f));
+
+            other.transform.SetPositionAndRotation(Vector3.up * 4, Quaternion.Euler(0, 38, 0));
+            nextBone.localRotation = Quaternion.Euler(12, 37, -14);
+            nextBone.localScale = Vector3.one * .8f;
+            map.CopyPreparedPose(second);
+            Assert.That(Vector3.Distance(independent.position, nextBone.position), Is.LessThan(.0001f));
+            Assert.That(Quaternion.Angle(independent.rotation, nextBone.rotation), Is.LessThan(.1f));
+            Assert.That(independent.localScale, Is.EqualTo(nextBone.localScale));
+            map.BindToSource(model.transform);
+            Assert.That(skin.bones[0], Is.EqualTo(bone));
+            map.CopyPreparedPose(second);
+            Assert.That(skin.bones[0], Is.EqualTo(independent));
+            Assert.That(skin.rootBone.IsChildOf(instance.transform), Is.True);
+        }
+
+        /// <summary>원본이 바뀌어 대응할 수 없을 때 피벗이나 기존 출력의 일부를 덮어쓰지 않습니다.</summary>
+        [Test]
+        public void InvalidPreparedSourceIsRejectedBeforeCopying()
+        {
+            Settings.ExportBoneMap = true;
+            var tip = Child(bone, "Tip");
+            var prefab = window.GeneratePartAssets().OfType<GameObject>().Single();
+            var instance = Object.Instantiate(prefab);
+            SceneManager.MoveGameObjectToScene(instance, scene);
+            var map = instance.GetComponent<SkinnedMeshCutBoneMap>();
+            var source = map.ResolvePoseSource(model.transform);
+            instance.transform.position = Vector3.up;
+            tip.SetParent(model.transform);
+            Assert.Throws<InvalidOperationException>(() => map.CopyPreparedPose(source));
+            Assert.That(instance.transform.position, Is.EqualTo(Vector3.up));
+            Assert.Throws<ArgumentNullException>(() => map.CopyPreparedPose(null));
+        }
+
         [Test]
         public void WorldHandleScopeProjectsBonesInWorldSpaceAndRestoresTheCaller()
         {
