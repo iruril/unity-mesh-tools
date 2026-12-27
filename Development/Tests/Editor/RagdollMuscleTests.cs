@@ -208,6 +208,72 @@ namespace MeshTools.Dismemberment.Editor.Tests
             Assert.IsFalse(rig.IsSettled(1, .1f, 1f));
         }
 
+        /// <summary>루트가 이동한 뒤에도 새로 켠 관절은 물리 부모를 기준으로 붙고 반대쪽은 꺼져 있습니다.</summary>
+        [Test]
+        public void OptionalChainActivatesOnDemandAndResetsOnReuse()
+        {
+            rig.Dispose();
+            var hip = prefab.transform.Find("Chest");
+            var leg = Child(hip, "Leg").gameObject.AddComponent<Rigidbody>();
+            leg.gameObject.AddComponent<CharacterJoint>().connectedBody = hip.GetComponent<Rigidbody>();
+            var shin = Child(leg.transform, "Shin").gameObject.AddComponent<Rigidbody>();
+            shin.gameObject.AddComponent<CharacterJoint>().connectedBody = leg;
+            var other = Child(hip, "Other").gameObject.AddComponent<Rigidbody>();
+            other.gameObject.AddComponent<CharacterJoint>().connectedBody = hip.GetComponent<Rigidbody>();
+            var upper = Child(support, "Leg");
+            var lower = Child(upper, "Shin");
+            var sources = new[] { support, target, upper, lower, Child(support, "Other") };
+            rig = new RagdollMuscleRig(prefab, actor.transform, sources, 1, 4);
+            Assert.IsFalse(rig.TryEnableMuscle(2));
+            rig.Begin();
+            Assert.IsTrue(rig.IsDriven(0));
+            Assert.IsFalse(rig.TryImpulse(2, lower.position, Vector3.right));
+            Assert.IsFalse(rig.TryEnableMuscle(-1));
+            Assert.IsFalse(rig.TryEnableMuscle(4));
+            actor.transform.SetPositionAndRotation(Vector3.forward * 6f, Quaternion.Euler(0f, 72f, 0f));
+            Assert.IsTrue(rig.TryEnableMuscle(2));
+            Assert.IsTrue(rig.IsDriven(1));
+            Assert.IsTrue(rig.IsDriven(2));
+            Assert.IsFalse(rig.IsDriven(3));
+            var clone = GameObject.Find("Skeleton (Muscles)").transform.Find("Skeleton(Clone)/Chest/Leg/Shin");
+            Assert.Less(Vector3.Distance(shin.position, clone.position), .001f);
+            Assert.IsTrue(rig.TryImpulse(2, lower.position, Vector3.right));
+            Assert.IsTrue(rig.TryEnableMuscle(2));
+            rig.Step(.02f);
+            Assert.Greater(clone.GetComponent<Rigidbody>().GetAccumulatedForce(.02f).magnitude, 1f);
+            rig.Release(Vector3.zero);
+            Assert.IsFalse(rig.TryEnableMuscle(3));
+            Assert.IsTrue(rig.TryImpulse(3, sources[4].position, Vector3.up));
+            rig.Stop();
+            rig.Begin();
+            Assert.IsFalse(rig.IsDriven(2));
+            Assert.IsFalse(clone.gameObject.activeInHierarchy);
+        }
+
+        /// <summary>구동은 유지하면서 표시한 관절의 보정만 제한하고 재사용 때 초기화합니다.</summary>
+        [Test]
+        public void PoseWeightDoesNotMutePhysicsOrLeakAcrossReactions()
+        {
+            rig.Begin();
+            var arm = GameObject.Find("Skeleton (Muscles)").GetComponentInChildren<ConfigurableJoint>().transform;
+            arm.Rotate(0f, 30f, 0f);
+            rig.SetPoseWeight(0, 0f);
+            rig.Present(.02f, 1f);
+            Assert.Less(Quaternion.Angle(Quaternion.identity, target.localRotation), .05f);
+            Assert.IsTrue(rig.TryImpulse(0, target.position, Vector3.left));
+            rig.SetPoseWeight(0, 1f, 6f);
+            rig.Present(.02f, 1f);
+            Assert.That(Quaternion.Angle(Quaternion.identity, target.localRotation), Is.EqualTo(6f).Within(.05f));
+            rig.SetPoseWeight(0, .5f);
+            rig.Present(.02f, 1f);
+            Assert.That(Quaternion.Angle(Quaternion.identity, target.localRotation), Is.EqualTo(15f).Within(.05f));
+            rig.Stop();
+            rig.Begin();
+            arm.Rotate(0f, 30f, 0f);
+            rig.Present(.02f, 1f);
+            Assert.That(Quaternion.Angle(Quaternion.identity, target.localRotation), Is.EqualTo(30f).Within(.05f));
+        }
+
         /// <summary>잘못 연결된 리그의 생성에 실패해도 임시 루트를 남기지 않습니다.</summary>
         [Test]
         public void BadMappingLeavesNoRoot()

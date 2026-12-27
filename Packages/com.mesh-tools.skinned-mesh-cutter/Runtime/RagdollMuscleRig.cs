@@ -11,6 +11,7 @@ namespace MeshTools.Dismemberment
         private readonly GameObject root;
         private readonly RagdollPose[] bones;
         private readonly RagdollMuscle[] muscles;
+        private readonly int drivenCount;
         private readonly Transform actor;
         private Quaternion support;
         private Vector3 lastRoot;
@@ -72,15 +73,23 @@ namespace MeshTools.Dismemberment
 
         /// <summary>루트와 지지 본, 구동 본, 나머지 본 순으로 연결합니다. 배열의 첫 원소는 지지 본입니다.</summary>
         public RagdollMuscleRig(GameObject prefab, Transform actor, Transform[] sources, int drivenCount)
+            : this(prefab, actor, sources, drivenCount, drivenCount)
         {
-            if (!prefab || !actor || sources == null || drivenCount < 1 || drivenCount >= sources.Length)
+        }
+
+        /// <summary>부분 구동에 쓸 최대 관절 수를 미리 예약하고 기본 관절만 활성화합니다.</summary>
+        public RagdollMuscleRig(GameObject prefab, Transform actor, Transform[] sources, int drivenCount, int capacity)
+        {
+            if (!prefab || !actor || sources == null || drivenCount < 1
+                || capacity < drivenCount || capacity >= sources.Length)
             {
                 throw new ArgumentException("물리 리그와 표시 루트, 지지 본 및 구동 본 목록을 확인하세요.");
             }
 
             this.actor = actor;
             bones = new RagdollPose[sources.Length];
-            muscles = new RagdollMuscle[drivenCount];
+            this.drivenCount = drivenCount;
+            muscles = new RagdollMuscle[capacity];
             // 비활성 부모 아래에서 생성해 표시 메시와 캐릭터 캡슐이 한 순간도 이중으로 등장하지 않게 합니다.
             root = new GameObject(prefab.name + " (Muscles)");
             root.SetActive(false);
@@ -168,7 +177,8 @@ namespace MeshTools.Dismemberment
                 bones[i].Parent = bones[parent].Target;
                 if (i <= muscles.Length)
                 {
-                    muscles[i - 1] = new RagdollMuscle(body, joint.connectedBody, target, bones[parent].Target);
+                    muscles[i - 1] = new RagdollMuscle(body, joint.connectedBody, target,
+                        bones[parent].Target, parent - 1);
                 }
             }
         }
@@ -207,15 +217,69 @@ namespace MeshTools.Dismemberment
             lastRoot = actor.position;
             Activate(false);
             // 비활성화만으로는 PhysX가 보존한 속도가 지워지지 않습니다. 초기화한 속도를 다시 기록합니다.
-            for (int i = 1; i <= muscles.Length; i++)
+            for (int i = 0; i < drivenCount; i++)
             {
-                bones[i].ApplyVelocity(Vector3.zero);
+                bones[i + 1].ApplyVelocity(Vector3.zero);
+                muscles[i].Begin();
+            }
+        }
+
+        /// <summary>지지 중 실제로 구동하고 있는 관절인지 확인합니다. 지지 본 다음이 0입니다.</summary>
+        public bool IsDriven(int index)
+        {
+            return IsActive && !IsReleased && (uint)index < (uint)muscles.Length && muscles[index].Active;
+        }
+
+        /// <summary>필요한 부모부터 예약 관절을 켭니다. 기존 관절의 속도와 대기 충격은 유지합니다.</summary>
+        public bool TryEnableMuscle(int index)
+        {
+            if (!IsActive || IsReleased || (uint)index >= (uint)muscles.Length)
+            {
+                return false;
             }
 
-            foreach (RagdollMuscle muscle in muscles)
+            RagdollMuscle muscle = muscles[index];
+            if (muscle.Active)
             {
-                muscle.Begin();
+                return true;
             }
+
+            int parentIndex = muscle.ParentIndex;
+            if (parentIndex >= 0 && !TryEnableMuscle(parentIndex))
+            {
+                return false;
+            }
+
+            // 표시 루트는 이동하지만 지지 강체는 제자리에 남습니다. 현재 물리 부모 기준으로 새 관절을 붙입니다.
+            RagdollPose parent = bones[parentIndex + 1];
+            RagdollPose bone = bones[index + 1];
+            Quaternion frame = parent.Simulated.rotation * Quaternion.Inverse(parent.Target.rotation);
+            Vector3 offset = frame * (bone.Target.position - parent.Target.position);
+            bone.Simulated.SetPositionAndRotation(parent.Simulated.position + offset, frame * bone.Target.rotation);
+            bone.Range?.Rebase();
+            bone.Configure(false, false);
+            bone.Body.gameObject.SetActive(true);
+            bone.Body.linearVelocity = parent.Body.GetPointVelocity(bone.Body.worldCenterOfMass);
+            bone.Body.angularVelocity = parent.Body.angularVelocity;
+            muscle.Begin();
+            return true;
+        }
+
+        /// <summary>부분 물리 회전의 표시 비중을 지정합니다. 0이어도 충격, 근육과 표시 속도 측정은 유지합니다.</summary>
+        public void SetPoseWeight(int index, float weight, float maxAngle = 180f)
+        {
+            if (!float.IsFinite(weight))
+            {
+                throw new ArgumentOutOfRangeException(nameof(weight));
+            }
+
+            if (!float.IsFinite(maxAngle))
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxAngle));
+            }
+
+            muscles[index].Weight = Mathf.Clamp01(weight);
+            muscles[index].MaxAngle = Mathf.Clamp(maxAngle, 0f, 180f);
         }
 
         /// <summary>구동 본 순번은 0부터 시작하며 지지 본은 제외합니다. 토크 단위는 N·m입니다.</summary>
@@ -242,7 +306,7 @@ namespace MeshTools.Dismemberment
         /// <summary>월드 작용점과 충격량(N·s)을 기록합니다. 지지 중에는 구동하는 본만 피격할 수 있습니다.</summary>
         public bool TryImpulse(int index, Vector3 point, Vector3 impulse)
         {
-            if (!IsActive || index < 0 || index >= bones.Length - 1 || (!IsReleased && index >= muscles.Length)
+            if (!IsActive || index < 0 || index >= bones.Length - 1 || (!IsReleased && !IsDriven(index))
                 || !float.IsFinite(impulse.sqrMagnitude) || impulse.sqrMagnitude <= 0f
                 || !bones[index + 1].TryAccumulate(point, impulse))
             {
@@ -265,7 +329,10 @@ namespace MeshTools.Dismemberment
             {
                 foreach (RagdollMuscle muscle in muscles)
                 {
-                    muscle.Drive(seconds);
+                    if (muscle.Active)
+                    {
+                        muscle.Drive(seconds);
+                    }
                 }
             }
 
@@ -323,13 +390,20 @@ namespace MeshTools.Dismemberment
 
             foreach (RagdollMuscle muscle in muscles)
             {
-                muscle.Sample(seconds);
+                if (muscle.Active)
+                {
+                    muscle.Sample(seconds);
+                }
             }
 
             weight = Mathf.Clamp01(weight);
             for (int i = 0; i < muscles.Length; i++)
             {
-                bones[i + 1].Apply(false, muscles[i].Offset(weight));
+                RagdollMuscle muscle = muscles[i];
+                if (muscle.Active && muscle.Weight > 0f)
+                {
+                    bones[i + 1].Apply(false, muscle.Offset(weight * muscle.Weight));
+                }
             }
 
             Vector3 rootVelocity = seconds > 0.00001f ? (actor.position - lastRoot) / seconds : Vector3.zero;
@@ -373,8 +447,8 @@ namespace MeshTools.Dismemberment
             for (int i = 0; i < bones.Length; i++)
             {
                 RagdollPose bone = bones[i];
-                bone.Body.gameObject.SetActive(released || i <= muscles.Length);
-                if (released || i <= muscles.Length)
+                bone.Body.gameObject.SetActive(released || i <= drivenCount);
+                if (released || i <= drivenCount)
                 {
                     bone.Range?.Rebase();
                 }
@@ -404,6 +478,11 @@ namespace MeshTools.Dismemberment
             foreach (RagdollPose bone in bones)
             {
                 bone.Clear();
+            }
+
+            for (int i = drivenCount; i < muscles.Length; i++)
+            {
+                muscles[i].Active = false;
             }
 
             pendingImpulse = false;

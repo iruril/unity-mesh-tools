@@ -15,9 +15,16 @@ namespace MeshTools.Dismemberment
         private Vector3 targetSpeed;
         private float speedTime;
 
+        internal int ParentIndex { get; }
+        internal bool Active { get; set; }
+        internal float Weight { get; set; }
+        internal float MaxAngle { get; set; }
+
         /// <summary>기존 관절과 힘을 겨루지 않도록 위치와 회전 제한이 없는 모터를 한 번 연결합니다.</summary>
-        internal RagdollMuscle(Rigidbody body, Rigidbody parent, Transform source, Transform parentSource)
+        internal RagdollMuscle(Rigidbody body, Rigidbody parent, Transform source, Transform parentSource,
+            int parentIndex)
         {
+            ParentIndex = parentIndex;
             target = source;
             parentTarget = parentSource;
             simulated = body.transform;
@@ -39,6 +46,9 @@ namespace MeshTools.Dismemberment
         {
             desired = Quaternion.Inverse(parentTarget.rotation) * target.rotation;
             reference = desired;
+            Active = true;
+            Weight = 1f;
+            MaxAngle = 180f;
             targetSpeed = Vector3.zero;
             speedTime = 0f;
             motor.targetRotation = Quaternion.identity;
@@ -79,7 +89,18 @@ namespace MeshTools.Dismemberment
         internal Quaternion Offset(float weight)
         {
             Quaternion relative = Quaternion.Inverse(parentSimulated.rotation) * simulated.rotation;
-            return Quaternion.SlerpUnclamped(Quaternion.identity, Quaternion.Inverse(desired) * relative, weight);
+            Quaternion offset = Quaternion.Inverse(desired) * relative;
+            if (MaxAngle < 180f)
+            {
+                // 혼합 후 각도를 제한해 접지나 그립처럼 위치 오차가 작은 경우에도 물리 계산을 유지합니다.
+                float angle = Quaternion.Angle(Quaternion.identity, offset);
+                if (angle * weight > MaxAngle)
+                {
+                    weight = MaxAngle / angle;
+                }
+            }
+
+            return Quaternion.SlerpUnclamped(Quaternion.identity, offset, weight);
         }
     }
 }

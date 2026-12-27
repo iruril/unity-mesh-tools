@@ -92,6 +92,8 @@ piece.CopyPreparedPose(source);
 6. 이동 주체와 캡슐 충돌을 중지한 뒤 `Release(velocity)`로 전신 물리에 넘길 수 있습니다. 속도는 월드 기준 m/s입니다. 이때도 표시와 물리 갱신을 계속합니다.
 7. `Stop()`은 구동과 대기 중인 충격을 취소합니다. 같은 표시 골격에 다시 사용할 수 있습니다. 캐릭터를 제거할 때는 `Dispose()`로 별도 물리 루트까지 해제합니다.
 
+일부 관절만 필요할 때는 `new RagdollMuscleRig(prefab, actor, sources, drivenCount, capacity)`로 최대 구동 개수를 지정합니다. `Begin()` 후 `TryEnableMuscle(index)`를 호출하면 예약한 관절과 필요한 부모가 함께 켜집니다. `IsDriven(index)`로 활성 상태를 확인하고 새로 켠 관절에도 `SetDrive`를 지정하세요. `SetPoseWeight(index, weight, maxAngle)`는 부분 구동 중 관절별 표시 비중을 0~1로 조절하고 원본에서 벗어나는 각도(도)를 제한합니다. `maxAngle`을 생략하면 180도입니다. 접지 IK를 우선할 때는 0으로 두어도 물리 계산은 유지됩니다. `Stop()` 이후 다시 시작하면 기본 관절만 켜지고 표시 비중은 1로 돌아옵니다.
+
 `TotalMass`는 전체 질량(kg), `CenterOfMass`는 표시 자세의 월드 질량 중심(m)입니다. 비활성 복제본에서 단일 캡슐·구·상자의 자동 중심을 지원합니다. 복합 형상은 강체에 질량 중심을 명시합니다.
 
 전신 이관 후 `IsSettled(count, maxSpeed, maxAngularSpeed)`는 첫 `count`개 본이 모두 선속도(m/s)와 각속도(rad/s) 한계 안에 있으면 참을 반환합니다. 대기 중인 충격이 있으면 거짓입니다. 골반과 가슴을 먼저 연결한 리그에서는 `IsSettled(2, .32f, 2.5f)`로 몸통을 확인할 수 있습니다. 접지와 지지 면적은 별도로 확인합니다.
