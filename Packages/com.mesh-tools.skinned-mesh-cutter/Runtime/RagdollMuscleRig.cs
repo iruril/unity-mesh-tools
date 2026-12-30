@@ -6,7 +6,7 @@ using Object = UnityEngine.Object;
 namespace MeshTools.Dismemberment
 {
     /// <summary>표시용 골격과 분리된 래그돌 한 벌로 부분 자세 추종과 전신 물리 이관을 처리합니다.</summary>
-    public sealed class RagdollMuscleRig : IDisposable
+    public sealed partial class RagdollMuscleRig : IDisposable
     {
         private readonly GameObject root;
         private readonly RagdollPose[] bones;

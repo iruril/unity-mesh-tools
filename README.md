@@ -9,7 +9,7 @@ Unity 6에서 스킨드 메시를 절단하고 마스크, 단면 UV, 래그돌�
 Unity Package Manager에서 **Install package from git URL**을 선택하고 아래 주소를 입력합니다.
 
 ```text
-https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.7.0
+https://github.com/iruril/unity-mesh-tools.git?path=/Packages/com.mesh-tools.skinned-mesh-cutter#v1.9.0
 ```
 
 디스크에서 설치할 때는 `Packages/com.mesh-tools.skinned-mesh-cutter/package.json`을 지정합니다.
@@ -99,6 +99,15 @@ piece.CopyPreparedPose(source);
 전신 이관 후 `IsSettled(count, maxSpeed, maxAngularSpeed)`는 첫 `count`개 본이 모두 선속도(m/s)와 각속도(rad/s) 한계 안에 있으면 참을 반환합니다. 대기 중인 충격이 있으면 거짓입니다. 골반과 가슴을 먼저 연결한 리그에서는 `IsSettled(2, .32f, 2.5f)`로 몸통을 확인할 수 있습니다. 접지와 지지 면적은 별도로 확인합니다.
 
 지면을 탐색할 때 `Owns(collider)`로 이 리그의 충돌체를 제외할 수 있습니다. `TryImpulse`는 전신 이관 뒤에도 재사용할 수 있습니다.
+
+### 팔로 표면을 짚기
+
+부분 구동 중 손바닥이 닿으면 고정 틱마다 `Step` 전에 접점당 한 번 `TrySupport(index, contact, seconds, out reaction)`를 호출합니다. `index`는 힘을 전달할 구동 관절입니다. 입력은 월드 좌표입니다.
+
+- `RagdollSupport`에 `Surface`, 손바닥 중심 `Palm`, 바깥 법선 `Normal`, 장갑 두께 `Radius`(m)를 지정합니다. 표면이 비활성화되거나 손이 떨어지면 힘을 적용하지 않습니다.
+- `Pivot`은 발판의 회전 중심, `FallAxis`는 넘어지는 방향으로 회전하는 축입니다. 남은 `AngularMomentum`(N·m·s), 제동 시간 `BrakeSeconds`(s), 팔 한계 `MaxForce`(N), 정지 마찰계수 `Friction`을 전달합니다.
+- 반환값이 참이면 `RagdollReaction.Point`에 `Force`(N)가 작용합니다. `RequiredForce`는 필요한 힘의 크기입니다. 지지 물체가 동적이면 반대 충격도 적용됩니다. `BrakingImpulse`는 중력 모멘트를 뺀 순 제동 각충격량이며 음수일 수 있습니다. 이를 남은 각운동량에서 한 번만 빼고, 같은 힘을 다시 입력하지 마세요.
+- 고정된 루트를 쓰는 부분 리그용 접촉 제약식입니다. 지지축과 질량중심으로 회전 관성을 근사합니다. 전신 이관 후에는 PhysX의 충돌 처리를 사용합니다.
 
 ## 출력과 업데이트
 

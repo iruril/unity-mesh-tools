@@ -1,6 +1,6 @@
 {
   "name": "com.mesh-tools.skinned-mesh-cutter",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "displayName": "Skeletal Mesh Cutter",
   "description": "Editor tools for skinned mesh cutting, triangle masks, cap UV editing and prefab export.",
   "unity": "6000.0",

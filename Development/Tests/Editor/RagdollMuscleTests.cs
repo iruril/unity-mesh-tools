@@ -14,6 +14,116 @@ namespace MeshTools.Dismemberment.Editor.Tests
         private Transform target;
         private RagdollMuscleRig rig;
 
+        /// <summary>지지축이 바뀌어 손이 떨어지거나 표면이 사라지면 하중이 생기지 않습니다.</summary>
+        [Test]
+        public void BraceRequiresCompressionAtLiveSurface()
+        {
+            var wall = new GameObject("Wall").AddComponent<BoxCollider>();
+            try
+            {
+                wall.transform.position = Vector3.right;
+                Physics.SyncTransforms();
+                RagdollSupport hand = HandAtWall(wall);
+                rig.Begin();
+                hand.Palm -= Vector3.right * .02f;
+                Assert.IsFalse(rig.TrySupport(0, hand, .02f, out _));
+                hand = HandAtWall(wall);
+                hand.FallAxis *= -1f;
+                Assert.IsFalse(rig.TrySupport(0, hand, .02f, out _));
+                hand = HandAtWall(wall);
+                wall.enabled = false;
+                Assert.IsFalse(rig.TrySupport(0, hand, .02f, out _));
+                wall.enabled = true;
+                rig.Release(Vector3.zero);
+                Assert.IsFalse(rig.TrySupport(0, hand, .02f, out _));
+            }
+            finally
+            {
+                Object.DestroyImmediate(wall.gameObject);
+            }
+        }
+
+        /// <summary>마찰과 근력 한계를 만족하며 전완과 지지 물체에 반대 방향의 충격을 가합니다.</summary>
+        [Test]
+        public void BraceRespectsFrictionCapacityAndReactionPair()
+        {
+            var wall = new GameObject("Wall").AddComponent<BoxCollider>();
+            try
+            {
+                wall.transform.position = Vector3.right;
+                var body = wall.gameObject.AddComponent<Rigidbody>();
+                body.mass = 30f;
+                Physics.SyncTransforms();
+                rig.Begin();
+                RagdollSupport hand = HandAtWall(wall);
+                const float dt = .02f;
+                Assert.IsTrue(rig.TrySupport(0, hand, dt, out RagdollReaction reaction));
+                Assert.That(reaction.RequiredForce, Is.GreaterThan(hand.MaxForce));
+                Assert.That(reaction.Force.magnitude, Is.EqualTo(hand.MaxForce).Within(.001f));
+                Assert.That(reaction.Force.x, Is.LessThan(0f));
+                Assert.That(reaction.Force.y, Is.Positive);
+                Assert.That(reaction.Force.y, Is.LessThanOrEqualTo(-reaction.Force.x * hand.Friction + .001f));
+                Assert.That(reaction.BrakingImpulse, Is.Positive);
+                rig.Step(dt);
+                Rigidbody arm = GameObject.Find("Skeleton (Muscles)").GetComponentInChildren<ConfigurableJoint>()
+                    .GetComponent<Rigidbody>();
+                Assert.That((arm.GetAccumulatedForce(dt) - reaction.Force).magnitude, Is.LessThan(.001f));
+                Assert.That((body.GetAccumulatedForce(dt) + reaction.Force).magnitude, Is.LessThan(.001f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(wall.gameObject);
+            }
+        }
+
+        /// <summary>미끄러운 상판은 수직으로만 받치며 힘이 모자라면 중력 모멘트를 이기지 못합니다.</summary>
+        [Test]
+        public void RailCanCarryWeightOrBuckleUnderGravity()
+        {
+            var rail = new GameObject("Rail").AddComponent<BoxCollider>();
+            try
+            {
+                rig.Begin();
+                Physics.SyncTransforms();
+                RagdollSupport hand = HandAtWall(rail);
+                hand.Palm = new Vector3(.35f, .52f, 0f);
+                hand.Normal = Vector3.up;
+                hand.Pivot = Vector3.left * .22f;
+                hand.Friction = 0f;
+                Assert.IsTrue(rig.TrySupport(0, hand, .02f, out RagdollReaction weak));
+                Assert.That(weak.Force, Is.EqualTo(Vector3.up * hand.MaxForce));
+                Assert.That(weak.BrakingImpulse, Is.Negative);
+                rig.Stop();
+                rig.Begin();
+                hand.MaxForce = 50f;
+                Assert.IsTrue(rig.TrySupport(0, hand, .02f, out RagdollReaction strong));
+                Assert.That(strong.BrakingImpulse, Is.EqualTo(.2f).Within(.001f));
+                Assert.That(strong.Force.y, Is.EqualTo(strong.RequiredForce).Within(.001f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(rail.gameObject);
+            }
+        }
+
+        /// <summary>오른쪽 벽을 누르는 손을 구성합니다.</summary>
+        private static RagdollSupport HandAtWall(Collider wall)
+        {
+            return new RagdollSupport
+            {
+                Surface = wall,
+                Palm = new Vector3(.48f, .45f, 0f),
+                Normal = Vector3.left,
+                Radius = .02f,
+                Pivot = Vector3.zero,
+                FallAxis = Vector3.back,
+                Friction = .3f,
+                MaxForce = 5f,
+                AngularMomentum = 1f,
+                BrakeSeconds = .1f
+            };
+        }
+
         /// <summary>표시 본과 원본 래그돌은 분리하고 중간 본이 있는 팔을 구성합니다.</summary>
         [SetUp]
         public void SetUp()
